@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         t.translateX(by: 0, yBy: 22)
         t.scaleX(by: 1, yBy: -1)
         t.concat()
-        drawNaiHead(cx: 11, cy: 13.5, h: 21, expr: .happy)
+        drawNaiHead(cx: 11, cy: 13.5, h: 21, expr: .normal)
         img.unlockFocus()
         img.isTemplate = false
         return img

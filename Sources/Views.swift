@@ -316,7 +316,7 @@ final class StatusView: ScreenView {
         drawBanner(in: NSRect(x: 0, y: 0, width: 480, height: 250), dark: false)
         // 品牌胶囊
         fillRound(NSRect(x: 20, y: 16, width: 150, height: 40), 20, hex(0xFFF8E7, 0.94))
-        drawNaiHead(cx: 44, cy: 36, h: 30, expr: .happy)
+        drawNaiHead(cx: 44, cy: 36, h: 30, expr: .normal)
         drawStr("奶break", x: 66, y: 23, w: 100, h: 28, size: 20, weight: .heavy, color: cInk, align: .left)
         // 专注中胶囊
         if focusRunning {
@@ -417,7 +417,7 @@ final class RestView: ScreenView {
 
         // 左上角品牌
         fillRound(NSRect(x: 24, y: 20, width: 152, height: 42), 21, hex(0xFFF8E7, 0.94))
-        drawNaiHead(cx: 50, cy: 41, h: 30, expr: .happy)
+        drawNaiHead(cx: 50, cy: 41, h: 30, expr: .normal)
         drawStr("奶break", x: 74, y: 28, w: 96, h: 28, size: 20, weight: .heavy, color: cInk, align: .left)
 
         // 右上角专注 / 预览
@@ -550,7 +550,7 @@ final class AlbumView: ScreenView {
 
     override func drawScreen() {
         // 顶部
-        drawNaiHead(cx: 52, cy: 50, h: 50, expr: .happy)
+        drawNaiHead(cx: 52, cy: 50, h: 50, expr: .normal)
         drawStr("抽象图鉴", x: 86, y: 26, w: 240, h: 44, size: 32, weight: .heavy, color: cInk, align: .left)
         let hiddenHave = rareKeys.filter { box.isCollected($0) }.count
         drawStr("已收集 \(box.collectedCount) / \(catalog.count) · 隐藏款 \(hiddenHave) / \(rareKeys.count) · 点击已收集的卡片回看，试抽不写入图鉴",
