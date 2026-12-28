@@ -1,5 +1,5 @@
 // NaiBreak · 奶break
-// 全部插画用 CoreGraphics / NSBezierPath 现场绘制：一只圆滚滚的黄色小奶龙 + 抽象场景。
+// 全部插画用 CoreGraphics / NSBezierPath 现场绘制：原创抽象奶娃风格矢量 IP + 抽象场景。
 import AppKit
 
 // MARK: - Palette
@@ -42,6 +42,44 @@ func strokePath(_ p: NSBezierPath, _ c: NSColor, _ w: CGFloat) {
     p.lineCapStyle = .round
     p.lineJoinStyle = .round
     p.stroke()
+}
+
+func linearGrad(from p0: NSPoint, to p1: NSPoint, stops: [(NSColor, CGFloat)]) {
+    guard let ctx = NSGraphicsContext.current?.cgContext, !stops.isEmpty else { return }
+    let space = CGColorSpaceCreateDeviceRGB()
+    let colors = stops.map { $0.0.cgColor } as CFArray
+    let locs = stops.map { $0.1 }
+    guard let g = CGGradient(colorsSpace: space, colors: colors, locations: locs) else { return }
+    ctx.drawLinearGradient(g, start: p0, end: p1, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+}
+
+func radialGrad(startCenter: NSPoint, startRadius: CGFloat, endCenter: NSPoint, endRadius: CGFloat,
+                stops: [(NSColor, CGFloat)], extendAfter: Bool = false) {
+    guard let ctx = NSGraphicsContext.current?.cgContext, !stops.isEmpty else { return }
+    let space = CGColorSpaceCreateDeviceRGB()
+    let colors = stops.map { $0.0.cgColor } as CFArray
+    let locs = stops.map { $0.1 }
+    guard let g = CGGradient(colorsSpace: space, colors: colors, locations: locs) else { return }
+    var opts: CGGradientDrawingOptions = [.drawsBeforeStartLocation]
+    if extendAfter { opts.insert(.drawsAfterEndLocation) }
+    ctx.drawRadialGradient(g, startCenter: startCenter, startRadius: startRadius,
+                           endCenter: endCenter, endRadius: endRadius, options: opts)
+}
+
+func fillPathLinear(_ p: NSBezierPath, from p0: NSPoint, to p1: NSPoint, stops: [(NSColor, CGFloat)]) {
+    NSGraphicsContext.saveGraphicsState()
+    p.addClip()
+    linearGrad(from: p0, to: p1, stops: stops)
+    NSGraphicsContext.restoreGraphicsState()
+}
+
+func fillPathRadial(_ p: NSBezierPath, startCenter: NSPoint, startRadius: CGFloat,
+                    endCenter: NSPoint, endRadius: CGFloat, stops: [(NSColor, CGFloat)]) {
+    NSGraphicsContext.saveGraphicsState()
+    p.addClip()
+    radialGrad(startCenter: startCenter, startRadius: startRadius,
+               endCenter: endCenter, endRadius: endRadius, stops: stops, extendAfter: true)
+    NSGraphicsContext.restoreGraphicsState()
 }
 
 func roundRect(_ r: NSRect, _ radius: CGFloat) -> NSBezierPath {
@@ -172,562 +210,942 @@ func dropShape(cx: CGFloat, top: CGFloat, w: CGFloat, h: CGFloat) -> NSBezierPat
     return p
 }
 
-// MARK: - Nailong rig (local coords: feet at origin, up is -y, height ~372)
-// 按官方设定还原：黄色渐变梨形身体、与身体连成一体的光滑圆脑袋（没有耳朵和角）、
-// 绿色大眼睛、橙色腮红、奶油色肚皮、三根小爪子、粗尾巴和棕色斑点。
+// MARK: - Naiwa rig (local coords: feet at origin, up is -y, height ~370)
+// 原创抽象奶娃风格矢量 IP：小圆头顺滑连接厚脖与大梨形肚皮、头顶两侧突出的翠绿豆眼、
+// 淡定一字嘴、超大奶白拱形肚皮、渐变深灰棕小爪手、锥形外八小长腿与柔和 3D 立体光影。
 
-private let naiLine = hex(0x8A5210)
-private let naiFill = hex(0xFFC41F)
+private let naiContour = hex(0x9A5E14, 0.36)
+private let naiShadow = hex(0xC97610)
+private let naiHandDark = hex(0x4A423A)
+private let naiHandDeep = hex(0x36302B)
 
-private func naiSilhouette() -> NSBezierPath {
+private let eyeLeftCenter = NSPoint(x: -40, y: -338)
+private let eyeRightCenter = NSPoint(x: 11, y: -335)
+private let mouthPos = NSPoint(x: -17, y: -310)
+
+private func naiUnifiedBody(pose: Pose) -> NSBezierPath {
     let p = NSBezierPath()
-    p.move(to: NSPoint(x: 0, y: -372))
-    p.curve(to: NSPoint(x: 112, y: -278), controlPoint1: NSPoint(x: 66, y: -372), controlPoint2: NSPoint(x: 112, y: -334))
-    p.curve(to: NSPoint(x: 104, y: -196), controlPoint1: NSPoint(x: 112, y: -246), controlPoint2: NSPoint(x: 108, y: -218))
-    p.curve(to: NSPoint(x: 126, y: -96), controlPoint1: NSPoint(x: 112, y: -162), controlPoint2: NSPoint(x: 126, y: -130))
-    p.curve(to: NSPoint(x: 0, y: -18), controlPoint1: NSPoint(x: 126, y: -44), controlPoint2: NSPoint(x: 70, y: -18))
-    p.curve(to: NSPoint(x: -126, y: -96), controlPoint1: NSPoint(x: -70, y: -18), controlPoint2: NSPoint(x: -126, y: -44))
-    p.curve(to: NSPoint(x: -104, y: -196), controlPoint1: NSPoint(x: -126, y: -130), controlPoint2: NSPoint(x: -112, y: -162))
-    p.curve(to: NSPoint(x: -112, y: -278), controlPoint1: NSPoint(x: -108, y: -218), controlPoint2: NSPoint(x: -112, y: -246))
-    p.curve(to: NSPoint(x: 0, y: -372), controlPoint1: NSPoint(x: -112, y: -334), controlPoint2: NSPoint(x: -66, y: -372))
+    // 头顶 → 右太阳穴 → 厚滑右颈 → 右肩 → 浑圆饱满右腹
+    p.move(to: NSPoint(x: -5, y: -370))
+    p.curve(to: NSPoint(x: 34, y: -340), controlPoint1: NSPoint(x: 17, y: -370), controlPoint2: NSPoint(x: 31, y: -357))
+    p.curve(to: NSPoint(x: 68, y: -276), controlPoint1: NSPoint(x: 42, y: -318), controlPoint2: NSPoint(x: 56, y: -296))
+    p.curve(to: NSPoint(x: 114, y: -206), controlPoint1: NSPoint(x: 86, y: -252), controlPoint2: NSPoint(x: 105, y: -232))
+    p.curve(to: NSPoint(x: 115, y: -132), controlPoint1: NSPoint(x: 124, y: -180), controlPoint2: NSPoint(x: 125, y: -152))
+    p.curve(to: NSPoint(x: 88, y: -88), controlPoint1: NSPoint(x: 108, y: -112), controlPoint2: NSPoint(x: 98, y: -98))
+
+    // 下半身与修长锥形外八腿（顺滑过渡无生硬折角）
+    switch pose {
+    case .sit:
+        p.curve(to: NSPoint(x: 0, y: -22), controlPoint1: NSPoint(x: 78, y: -46), controlPoint2: NSPoint(x: 44, y: -22))
+        p.curve(to: NSPoint(x: -90, y: -90), controlPoint1: NSPoint(x: -46, y: -22), controlPoint2: NSPoint(x: -78, y: -48))
+    case .peek:
+        p.curve(to: NSPoint(x: 0, y: -40), controlPoint1: NSPoint(x: 80, y: -56), controlPoint2: NSPoint(x: 44, y: -40))
+        p.curve(to: NSPoint(x: -90, y: -90), controlPoint1: NSPoint(x: -44, y: -40), controlPoint2: NSPoint(x: -80, y: -58))
+    case .run:
+        p.curve(to: NSPoint(x: 112, y: -8), controlPoint1: NSPoint(x: 96, y: -62), controlPoint2: NSPoint(x: 108, y: -32))
+        p.curve(to: NSPoint(x: 92, y: -2), controlPoint1: NSPoint(x: 110, y: 1), controlPoint2: NSPoint(x: 99, y: 2))
+        p.curve(to: NSPoint(x: 16, y: -80), controlPoint1: NSPoint(x: 72, y: -24), controlPoint2: NSPoint(x: 44, y: -60))
+        p.curve(to: NSPoint(x: -20, y: -80), controlPoint1: NSPoint(x: 4, y: -76), controlPoint2: NSPoint(x: -8, y: -76))
+        p.curve(to: NSPoint(x: -84, y: -12), controlPoint1: NSPoint(x: -44, y: -54), controlPoint2: NSPoint(x: -66, y: -30))
+        p.curve(to: NSPoint(x: -104, y: -20), controlPoint1: NSPoint(x: -91, y: -5), controlPoint2: NSPoint(x: -101, y: -10))
+        p.curve(to: NSPoint(x: -88, y: -90), controlPoint1: NSPoint(x: -100, y: -44), controlPoint2: NSPoint(x: -95, y: -68))
+    case .dance:
+        p.curve(to: NSPoint(x: 120, y: -24), controlPoint1: NSPoint(x: 100, y: -64), controlPoint2: NSPoint(x: 114, y: -44))
+        p.curve(to: NSPoint(x: 102, y: -14), controlPoint1: NSPoint(x: 122, y: -16), controlPoint2: NSPoint(x: 111, y: -10))
+        p.curve(to: NSPoint(x: 15, y: -82), controlPoint1: NSPoint(x: 76, y: -32), controlPoint2: NSPoint(x: 42, y: -64))
+        p.curve(to: NSPoint(x: -18, y: -82), controlPoint1: NSPoint(x: 4, y: -78), controlPoint2: NSPoint(x: -6, y: -78))
+        p.curve(to: NSPoint(x: -42, y: -4), controlPoint1: NSPoint(x: -26, y: -54), controlPoint2: NSPoint(x: -34, y: -26))
+        p.curve(to: NSPoint(x: -60, y: -5), controlPoint1: NSPoint(x: -45, y: 2), controlPoint2: NSPoint(x: -57, y: 2))
+        p.curve(to: NSPoint(x: -88, y: -90), controlPoint1: NSPoint(x: -72, y: -32), controlPoint2: NSPoint(x: -84, y: -62))
+    case .float:
+        p.curve(to: NSPoint(x: 70, y: -8), controlPoint1: NSPoint(x: 84, y: -58), controlPoint2: NSPoint(x: 78, y: -30))
+        p.curve(to: NSPoint(x: 52, y: -8), controlPoint1: NSPoint(x: 67, y: 1), controlPoint2: NSPoint(x: 55, y: 1))
+        p.curve(to: NSPoint(x: 14, y: -80), controlPoint1: NSPoint(x: 38, y: -34), controlPoint2: NSPoint(x: 26, y: -60))
+        p.curve(to: NSPoint(x: -16, y: -80), controlPoint1: NSPoint(x: 4, y: -77), controlPoint2: NSPoint(x: -6, y: -77))
+        p.curve(to: NSPoint(x: -42, y: -10), controlPoint1: NSPoint(x: -24, y: -54), controlPoint2: NSPoint(x: -34, y: -30))
+        p.curve(to: NSPoint(x: -60, y: -12), controlPoint1: NSPoint(x: -45, y: -2), controlPoint2: NSPoint(x: -57, y: -4))
+        p.curve(to: NSPoint(x: -88, y: -90), controlPoint1: NSPoint(x: -72, y: -38), controlPoint2: NSPoint(x: -82, y: -66))
+    default:
+        // 参考图同款修长顺滑外八萝卜腿（大腿丰满、脚踝细巧）
+        p.curve(to: NSPoint(x: 98, y: -5), controlPoint1: NSPoint(x: 86, y: -60), controlPoint2: NSPoint(x: 92, y: -30))
+        p.curve(to: NSPoint(x: 78, y: -5), controlPoint1: NSPoint(x: 95, y: 2), controlPoint2: NSPoint(x: 82, y: 2))
+        p.curve(to: NSPoint(x: 16, y: -80), controlPoint1: NSPoint(x: 58, y: -30), controlPoint2: NSPoint(x: 34, y: -60))
+        p.curve(to: NSPoint(x: -17, y: -80), controlPoint1: NSPoint(x: 5, y: -76), controlPoint2: NSPoint(x: -6, y: -76))
+        p.curve(to: NSPoint(x: -38, y: -4), controlPoint1: NSPoint(x: -24, y: -54), controlPoint2: NSPoint(x: -31, y: -26))
+        p.curve(to: NSPoint(x: -57, y: -5), controlPoint1: NSPoint(x: -41, y: 2), controlPoint2: NSPoint(x: -53, y: 2))
+        p.curve(to: NSPoint(x: -88, y: -90), controlPoint1: NSPoint(x: -69, y: -32), controlPoint2: NSPoint(x: -82, y: -62))
+    }
+
+    // 左腹 → 左肩 → 微微内收的左脖 → 左脸颊 → 头顶闭合
+    p.curve(to: NSPoint(x: -115, y: -158), controlPoint1: NSPoint(x: -106, y: -110), controlPoint2: NSPoint(x: -118, y: -130))
+    p.curve(to: NSPoint(x: -96, y: -230), controlPoint1: NSPoint(x: -115, y: -186), controlPoint2: NSPoint(x: -108, y: -210))
+    p.curve(to: NSPoint(x: -48, y: -286), controlPoint1: NSPoint(x: -80, y: -252), controlPoint2: NSPoint(x: -58, y: -268))
+    p.curve(to: NSPoint(x: -44, y: -336), controlPoint1: NSPoint(x: -41, y: -302), controlPoint2: NSPoint(x: -46, y: -320))
+    p.curve(to: NSPoint(x: -5, y: -370), controlPoint1: NSPoint(x: -42, y: -358), controlPoint2: NSPoint(x: -25, y: -370))
     p.close()
     return p
 }
 
-private func drawFace(expr: Expr) {
-    // 头顶高光
-    fillOval(NSRect(x: -72, y: -362, width: 96, height: 32), hex(0xFFFFFF, 0.20))
+private func naiBellyPath() -> NSBezierPath {
+    // 标志性超大拱形奶白肚皮（留出下方丰满圆润的金橙色小肚腩，完美还原参考图比例）
+    let p = NSBezierPath()
+    p.move(to: NSPoint(x: -34, y: -258))
+    p.curve(to: NSPoint(x: 64, y: -176), controlPoint1: NSPoint(x: 16, y: -258), controlPoint2: NSPoint(x: 60, y: -222))
+    p.curve(to: NSPoint(x: 52, y: -130), controlPoint1: NSPoint(x: 68, y: -154), controlPoint2: NSPoint(x: 64, y: -138))
+    p.curve(to: NSPoint(x: -34, y: -118), controlPoint1: NSPoint(x: 30, y: -120), controlPoint2: NSPoint(x: 2, y: -117))
+    p.curve(to: NSPoint(x: -106, y: -138), controlPoint1: NSPoint(x: -68, y: -119), controlPoint2: NSPoint(x: -96, y: -125))
+    p.curve(to: NSPoint(x: -110, y: -182), controlPoint1: NSPoint(x: -114, y: -150), controlPoint2: NSPoint(x: -115, y: -166))
+    p.curve(to: NSPoint(x: -34, y: -258), controlPoint1: NSPoint(x: -103, y: -220), controlPoint2: NSPoint(x: -74, y: -258))
+    p.close()
+    return p
+}
 
-    // 橙色大腮红
-    let cheekAlpha: CGFloat = (expr == .angry || expr == .fierce) ? 0.95 : 0.72
-    fillOval(NSRect(x: -98, y: -266, width: 52, height: 36), hex(0xFF9830, cheekAlpha))
-    fillOval(NSRect(x: 46, y: -266, width: 52, height: 36), hex(0xFF9830, cheekAlpha))
+/// 绘制一只立体感薄荷绿大圆眼（参考图特征：哑光软胶质感薄荷绿球体 + 大实心黑瞳孔，无生硬黑边）
+private func drawGreenEyeBall(center c: NSPoint, rx: CGFloat, ry: CGFloat,
+                              pupilDX: CGFloat, pupilDY: CGFloat, pupilScale: CGFloat = 1.0,
+                              sparkleOn: Bool = false) {
+    // 柔和眼窝暗影，让眼球像是从黄皮肤里自然鼓出
+    fillOval(NSRect(x: c.x - rx - 2.2, y: c.y - ry - 1.0, width: (rx + 2.2) * 2, height: (ry + 2.8) * 2),
+             hex(0xD48A14, 0.30))
 
-    drawEyes(expr: expr)
-    drawMouth(expr: expr)
+    let ballRect = NSRect(x: c.x - rx, y: c.y - ry, width: rx * 2, height: ry * 2)
+    let ball = NSBezierPath(ovalIn: ballRect)
+    fillPathRadial(ball,
+                   startCenter: NSPoint(x: c.x - rx * 0.25, y: c.y - ry * 0.30), startRadius: 1,
+                   endCenter: NSPoint(x: c.x + rx * 0.08, y: c.y + ry * 0.14), endRadius: max(rx, ry) * 1.18,
+                   stops: [
+                       (hex(0x9DF2A6), 0.0),
+                       (hex(0x6EDB7E), 0.44),
+                       (hex(0x4FC262), 0.80),
+                       (hex(0x349B47), 1.0),
+                   ])
+    strokePath(ball, hex(0x2E7C3C, 0.32), 1.1)
 
-    // 汗滴 / 蒸气 / 问号
-    if expr == .sweat || expr == .meek {
-        let d = dropShape(cx: 92, top: -350, w: 26, h: 38)
-        fillPath(d, hex(0x7CC7FF)); strokePath(d, hex(0x2C7FC4), 4)
+    // 标志性呆滞大实心黑瞳孔
+    NSGraphicsContext.saveGraphicsState()
+    ball.addClip()
+    let prx = rx * 0.50 * pupilScale
+    let pry = ry * 0.52 * pupilScale
+    let pc = NSPoint(x: c.x + pupilDX, y: c.y + pupilDY)
+    fillOval(NSRect(x: pc.x - prx, y: pc.y - pry, width: prx * 2, height: pry * 2), hex(0x101214))
+    // 非常克制的软胶微光（避免动画眼过亮感）
+    fillOval(NSRect(x: pc.x - prx * 0.42, y: pc.y - pry * 0.50, width: max(2.4, prx * 0.34), height: max(2.4, pry * 0.34)),
+             hex(0xFFFFFF, 0.48))
+    if sparkleOn {
+        sparkle(c.x + rx * 0.34, c.y - ry * 0.36, 5.0, .white)
     }
-    if expr == .meek {
-        let d = dropShape(cx: -96, top: -336, w: 20, h: 30)
-        fillPath(d, hex(0x7CC7FF)); strokePath(d, hex(0x2C7FC4), 4)
-    }
-    if expr == .angry || expr == .fierce {
-        for (cx, cy) in [(-128.0, -356.0), (-150.0, -388.0)] {
-            fillOval(NSRect(x: cx - 16, y: cy - 12, width: 34, height: 26), hex(0xFFFFFF, 0.88))
-            fillOval(NSRect(x: cx - 4, y: cy - 22, width: 28, height: 28), hex(0xFFFFFF, 0.88))
-        }
-    }
-    if expr == .dazed {
-        drawStr("?", x: -82, y: -436, w: 44, h: 48, size: 42, weight: .heavy, color: cRed)
-        drawStr("?", x: 34, y: -446, w: 44, h: 48, size: 38, weight: .heavy, color: cBlue)
-    }
+    NSGraphicsContext.restoreGraphicsState()
 }
 
 private func drawEyes(expr: Expr) {
-    let outl = hex(0x3A2A16)
-    let iris = hex(0x49B84B)
-    let irisDark = hex(0x2A8A36)
+    let lineCol = hex(0x3B2B18)
+    let specs: [(NSPoint, CGFloat, CGFloat, CGFloat)] = [
+        (eyeLeftCenter, 12.2, 15.8, -3.4),   // 左眼 3/4 侧凸，黑瞳贴近外沿
+        (eyeRightCenter, 16.2, 16.8, -1.6),  // 右眼圆润前视
+    ]
+
     switch expr {
-    case .happy, .calm, .enlightened, .sleep:
-        for s in [-1.0, 1.0] {
-            let cx = CGFloat(s) * 38
+    case .happy, .calm, .enlightened, .chill, .sleep:
+        for (c, rx, ry, _) in specs {
+            fillOval(NSRect(x: c.x - rx * 0.85, y: c.y - ry * 0.55, width: rx * 1.7, height: ry * 1.1),
+                     hex(0x7CE685, 0.42))
             let p = NSBezierPath()
             if expr == .sleep {
-                p.move(to: NSPoint(x: cx - 20, y: -284))
-                p.curve(to: NSPoint(x: cx + 20, y: -284), controlPoint1: NSPoint(x: cx - 8, y: -268), controlPoint2: NSPoint(x: cx + 8, y: -268))
+                p.move(to: NSPoint(x: c.x - rx * 0.85, y: c.y + 1))
+                p.curve(to: NSPoint(x: c.x + rx * 0.85, y: c.y + 1),
+                        controlPoint1: NSPoint(x: c.x - rx * 0.35, y: c.y + 10),
+                        controlPoint2: NSPoint(x: c.x + rx * 0.35, y: c.y + 10))
             } else {
-                p.move(to: NSPoint(x: cx - 21, y: -278))
-                p.curve(to: NSPoint(x: cx + 21, y: -278), controlPoint1: NSPoint(x: cx - 9, y: -300), controlPoint2: NSPoint(x: cx + 9, y: -300))
+                p.move(to: NSPoint(x: c.x - rx * 0.85, y: c.y + 3))
+                p.curve(to: NSPoint(x: c.x + rx * 0.85, y: c.y + 3),
+                        controlPoint1: NSPoint(x: c.x - rx * 0.35, y: c.y - 9),
+                        controlPoint2: NSPoint(x: c.x + rx * 0.35, y: c.y - 9))
             }
-            strokePath(p, outl, 7.5)
+            strokePath(p, lineCol, 4.0)
         }
-    case .cry:
-        for s in [-1.0, 1.0] {
-            let cx = CGFloat(s) * 38
-            let p = NSBezierPath()
-            p.move(to: NSPoint(x: cx - 21, y: -294))
-            p.curve(to: NSPoint(x: cx + 21, y: -294), controlPoint1: NSPoint(x: cx - 8, y: -274), controlPoint2: NSPoint(x: cx + 8, y: -274))
-            strokePath(p, outl, 7.5)
-            let d = dropShape(cx: cx, top: -274, w: 22, h: 34)
-            fillPath(d, hex(0x6FC2FF)); strokePath(d, hex(0x2B7FC4), 3)
-            line([NSPoint(x: cx - 8, y: -262), NSPoint(x: cx - 12, y: -240)], hex(0x6FC2FF, 0.85), 6)
+        if expr == .sleep {
+            drawStr("Z", x: 32, y: -392, w: 30, h: 32, size: 22, weight: .heavy, color: hex(0xA6C8FF))
+            drawStr("z", x: 54, y: -408, w: 24, h: 26, size: 16, weight: .bold, color: hex(0xA6C8FF, 0.8))
         }
+
     case .wiped:
-        for s in [-1.0, 1.0] {
-            let cx = CGFloat(s) * 38
+        for (idx, (c, rx, ry, _)) in specs.enumerated() {
+            fillOval(NSRect(x: c.x - rx * 0.82, y: c.y - ry * 0.65, width: rx * 1.64, height: ry * 1.3),
+                     hex(0x6CE37A, 0.52))
+            let dir: CGFloat = idx == 0 ? 1 : -1
             let p = NSBezierPath()
-            let f = CGFloat(s)
-            p.move(to: NSPoint(x: cx - 16 * f, y: -306))
-            p.line(to: NSPoint(x: cx + 14 * f, y: -282))
-            p.line(to: NSPoint(x: cx - 16 * f, y: -258))
-            strokePath(p, outl, 7.5)
+            p.move(to: NSPoint(x: c.x - 7.5 * dir, y: c.y - 9))
+            p.line(to: NSPoint(x: c.x + 7.5 * dir, y: c.y))
+            p.line(to: NSPoint(x: c.x - 7.5 * dir, y: c.y + 9))
+            strokePath(p, lineCol, 4.4)
         }
+
+    case .cry:
+        for (c, rx, ry, baseDX) in specs {
+            drawGreenEyeBall(center: c, rx: rx, ry: ry, pupilDX: baseDX, pupilDY: 2, pupilScale: 0.90)
+            let lid = NSBezierPath()
+            lid.move(to: NSPoint(x: c.x - rx, y: c.y - ry * 0.3))
+            lid.curve(to: NSPoint(x: c.x + rx, y: c.y - ry * 0.3),
+                      controlPoint1: NSPoint(x: c.x - rx * 0.3, y: c.y - ry * 0.9),
+                      controlPoint2: NSPoint(x: c.x + rx * 0.3, y: c.y - ry * 0.9))
+            strokePath(lid, lineCol, 3.2)
+            let stream = NSBezierPath()
+            stream.move(to: NSPoint(x: c.x - 4, y: c.y + ry * 0.6))
+            stream.curve(to: NSPoint(x: c.x - 9, y: c.y + 50),
+                         controlPoint1: NSPoint(x: c.x - 10, y: c.y + 24),
+                         controlPoint2: NSPoint(x: c.x - 3, y: c.y + 38))
+            strokePath(stream, hex(0x6BC4FF, 0.88), 6.5)
+            let d = dropShape(cx: c.x + 2, top: c.y + ry * 0.55, w: 14, h: 22)
+            fillPath(d, hex(0x78CDFF))
+            strokePath(d, hex(0x2B82C9, 0.75), 1.8)
+        }
+
     default:
-        for s in [-1.0, 1.0] {
-            let cx = CGFloat(s) * 38
-            let eyeRect = NSRect(x: cx - 29, y: -314, width: 58, height: 62)
-            let eye = NSBezierPath(ovalIn: eyeRect)
-            fillPath(eye, .white)
-            NSGraphicsContext.saveGraphicsState()
-            eye.addClip()
-            var dx: CGFloat = 0, dy: CGFloat = 0
+        for (idx, (c, rx, ry, baseDX)) in specs.enumerated() {
+            var dx = baseDX
+            var dy: CGFloat = 0
+            var ps: CGFloat = 1.0
             switch expr {
-            case .shifty: dx = 8
-            case .dazed: dx = CGFloat(s) * -5
-            case .sleepy, .tired: dy = 5
-            default: break
+            case .shifty:
+                dx = idx == 0 ? 4.2 : 6.8
+            case .dazed:
+                dx = idx == 0 ? -4.0 : 5.2
+                dy = idx == 0 ? -4.2 : 4.2
+                ps = 0.72
+            case .sweat:
+                ps = 0.60
+            case .meek:
+                dx = baseDX + 2.2
+                dy = 1.5
+                ps = 0.80
+            case .excited:
+                ps = 1.12
+            case .sleepy, .tired:
+                dy = 3.2
+                ps = 0.90
+            case .angry, .fierce:
+                ps = 0.82
+            default:
+                break
             }
-            let ic = NSPoint(x: cx + dx, y: -282 + dy)
-            let irisR: CGFloat = 23
-            let irisPath = NSBezierPath(ovalIn: NSRect(x: ic.x - irisR, y: ic.y - irisR, width: irisR * 2, height: irisR * 2))
-            fillPath(irisPath, iris)
-            strokePath(irisPath, irisDark, 3.5)
-            let pr: CGFloat = expr == .excited ? 16 : (expr == .dazed ? 10 : 13)
-            fillOval(NSRect(x: ic.x - pr, y: ic.y - pr, width: pr * 2, height: pr * 2), hex(0x14100C))
-            if expr == .dazed {
-                fillOval(NSRect(x: ic.x - 4, y: ic.y - 4, width: 8, height: 8), .white)
-            } else {
-                fillOval(NSRect(x: ic.x - 10, y: ic.y - 13, width: 9, height: 9), .white)
-                fillOval(NSRect(x: ic.x + 4, y: ic.y + 3, width: 4, height: 4), hex(0xFFFFFF, 0.9))
-            }
-            if expr == .excited {
-                sparkle(cx + 14, -308, 7, .white)
-            }
-            NSGraphicsContext.restoreGraphicsState()
-            strokePath(eye, outl, 5)
-            if expr == .sleepy || expr == .tired || expr == .emo {
-                let lidH: CGFloat = expr == .emo ? 34 : 26
+            drawGreenEyeBall(center: c, rx: rx, ry: ry, pupilDX: dx, pupilDY: dy, pupilScale: ps,
+                             sparkleOn: expr == .excited)
+
+            if expr == .sleepy || expr == .tired || expr == .emo || expr == .deadpan || expr == .cool {
+                let lidFrac: CGFloat = (expr == .emo || expr == .sleepy) ? 0.54 : (expr == .tired ? 0.48 : 0.36)
+                let ball = NSBezierPath(ovalIn: NSRect(x: c.x - rx - 1, y: c.y - ry - 1, width: (rx + 1) * 2, height: (ry + 1) * 2))
                 NSGraphicsContext.saveGraphicsState()
-                eye.addClip()
-                fillRound(NSRect(x: eyeRect.minX - 2, y: eyeRect.minY - 2, width: eyeRect.width + 4, height: lidH), 0, hex(0xFFCF2B))
+                ball.addClip()
+                let lidH = ry * 2 * lidFrac
+                fillRound(NSRect(x: c.x - rx - 3, y: c.y - ry - 2, width: rx * 2 + 6, height: lidH), 0, hex(0xFFE13E))
                 NSGraphicsContext.restoreGraphicsState()
-                strokePath(eye, outl, 5)
-                let lidY = eyeRect.minY + lidH - 2
-                line([NSPoint(x: cx - 24, y: lidY), NSPoint(x: cx + 24, y: lidY)], outl, 5)
+                let lidY = c.y - ry + lidH - 2
+                line([NSPoint(x: c.x - rx * 0.95, y: lidY), NSPoint(x: c.x + rx * 0.95, y: lidY)], lineCol, 2.8)
             }
             if expr == .tired {
                 let bag = NSBezierPath()
-                bag.move(to: NSPoint(x: cx - 18, y: -240))
-                bag.curve(to: NSPoint(x: cx + 18, y: -240), controlPoint1: NSPoint(x: cx - 8, y: -230), controlPoint2: NSPoint(x: cx + 8, y: -230))
-                strokePath(bag, hex(0xA9755A, 0.75), 4)
+                bag.move(to: NSPoint(x: c.x - rx * 0.7, y: c.y + ry + 3))
+                bag.curve(to: NSPoint(x: c.x + rx * 0.7, y: c.y + ry + 3),
+                          controlPoint1: NSPoint(x: c.x - 4, y: c.y + ry + 8),
+                          controlPoint2: NSPoint(x: c.x + 4, y: c.y + ry + 8))
+                strokePath(bag, hex(0x8D6248, 0.58), 2.5)
             }
         }
-        if expr == .angry || expr == .fierce || expr == .determined || expr == .cool {
-            let innerY: CGFloat = (expr == .angry || expr == .fierce) ? -302 : -312
-            let outerY: CGFloat = (expr == .angry || expr == .fierce) ? -330 : -306
-            line([NSPoint(x: -78, y: outerY), NSPoint(x: -16, y: innerY)], hex(0x3A2A16), 7)
-            line([NSPoint(x: 78, y: outerY), NSPoint(x: 16, y: innerY)], hex(0x3A2A16), 7)
+
+        if expr == .angry || expr == .fierce || expr == .determined {
+            let steep: CGFloat = (expr == .angry || expr == .fierce) ? 9 : 4.5
+            line([NSPoint(x: eyeLeftCenter.x - 13, y: eyeLeftCenter.y - 17 - steep * 0.5),
+                  NSPoint(x: eyeLeftCenter.x + 11, y: eyeLeftCenter.y - 11 + steep * 0.5)], lineCol, 4.4)
+            line([NSPoint(x: eyeRightCenter.x + 16, y: eyeRightCenter.y - 18 - steep * 0.5),
+                  NSPoint(x: eyeRightCenter.x - 13, y: eyeRightCenter.y - 11 + steep * 0.5)], lineCol, 4.4)
         }
     }
 }
 
 private func drawMouth(expr: Expr) {
-    let outl = hex(0x4A1414)
-    let dark = hex(0x7A1B1B)
+    let mx = mouthPos.x, my = mouthPos.y
+    let lineCol = hex(0x4E3926)
+    let dark = hex(0x741E1C)
+
     switch expr {
-    case .deadpan, .sleepy, .tired:
-        line([NSPoint(x: -22, y: -230), NSPoint(x: 22, y: -230)], outl, 6)
+    case .normal, .deadpan:
+        // 参考图同款：微妙凹陷的小嘴唇柔影 + 精致纤细淡定一字嘴
+        fillOval(NSRect(x: mx - 18, y: my - 3.5, width: 32, height: 6.5), hex(0xC98828, 0.24))
+        let p = NSBezierPath()
+        p.move(to: NSPoint(x: mx - 17, y: my))
+        p.curve(to: NSPoint(x: mx + 15, y: my - 1.2),
+                controlPoint1: NSPoint(x: mx - 6, y: my + 1.8),
+                controlPoint2: NSPoint(x: mx + 5, y: my + 0.8))
+        strokePath(p, lineCol, 2.3)
+
+    case .sleepy, .tired:
+        line([NSPoint(x: mx - 13, y: my + 1), NSPoint(x: mx + 13, y: my + 1)], lineCol, 2.8)
+
+    case .cool, .shifty:
+        fillOval(NSRect(x: mx - 15, y: my - 2, width: 30, height: 5), hex(0xC98828, 0.20))
+        let p = NSBezierPath()
+        p.move(to: NSPoint(x: mx - 15, y: my + 1.5))
+        p.curve(to: NSPoint(x: mx + 16, y: my - 3.5),
+                controlPoint1: NSPoint(x: mx - 2, y: my + 2.5),
+                controlPoint2: NSPoint(x: mx + 9, y: my - 0.5))
+        strokePath(p, lineCol, 2.8)
+
+    case .calm, .enlightened, .chill:
+        let p = NSBezierPath()
+        p.move(to: NSPoint(x: mx - 13, y: my - 1))
+        p.curve(to: NSPoint(x: mx + 13, y: my - 1),
+                controlPoint1: NSPoint(x: mx - 4, y: my + 8),
+                controlPoint2: NSPoint(x: mx + 4, y: my + 8))
+        strokePath(p, lineCol, 3.0)
+
     case .meek, .emo:
         let p = NSBezierPath()
-        p.move(to: NSPoint(x: -25, y: -230))
-        p.curve(to: NSPoint(x: 0, y: -230), controlPoint1: NSPoint(x: -16, y: -222), controlPoint2: NSPoint(x: -8, y: -222))
-        p.curve(to: NSPoint(x: 25, y: -230), controlPoint1: NSPoint(x: 8, y: -238), controlPoint2: NSPoint(x: 16, y: -238))
-        strokePath(p, outl, 6)
-    case .calm, .enlightened:
-        let p = NSBezierPath()
-        p.move(to: NSPoint(x: -19, y: -232))
-        p.curve(to: NSPoint(x: 19, y: -232), controlPoint1: NSPoint(x: -6, y: -214), controlPoint2: NSPoint(x: 6, y: -214))
-        strokePath(p, outl, 6)
-    case .sweat, .wiped:
-        let m = NSBezierPath(ovalIn: NSRect(x: -15, y: -242, width: 30, height: 28))
-        fillPath(m, dark); strokePath(m, outl, 4.5)
+        p.move(to: NSPoint(x: mx - 16, y: my + 1))
+        p.curve(to: NSPoint(x: mx, y: my + 1), controlPoint1: NSPoint(x: mx - 10, y: my - 4.5), controlPoint2: NSPoint(x: mx - 5, y: my - 4.5))
+        p.curve(to: NSPoint(x: mx + 16, y: my + 1), controlPoint1: NSPoint(x: mx + 5, y: my + 6.5), controlPoint2: NSPoint(x: mx + 10, y: my + 6.5))
+        strokePath(p, lineCol, 3.2)
+
+    case .sleep, .dazed, .sweat, .wiped:
+        let w: CGFloat = expr == .sleep ? 13 : 16
+        let h: CGFloat = expr == .sleep ? 12 : 15
+        let m = NSBezierPath(ovalIn: NSRect(x: mx - w / 2, y: my - h / 2 + 2, width: w, height: h))
+        fillPath(m, dark)
+        strokePath(m, lineCol, 2.8)
+
     case .angry, .fierce:
         let p = NSBezierPath()
-        p.move(to: NSPoint(x: -36, y: -236))
-        p.line(to: NSPoint(x: 36, y: -236))
-        p.curve(to: NSPoint(x: -36, y: -236), controlPoint1: NSPoint(x: 30, y: -192), controlPoint2: NSPoint(x: -30, y: -192))
+        p.move(to: NSPoint(x: mx - 21, y: my - 4))
+        p.line(to: NSPoint(x: mx + 21, y: my - 4))
+        p.curve(to: NSPoint(x: mx - 21, y: my - 4),
+                controlPoint1: NSPoint(x: mx + 17, y: my + 23),
+                controlPoint2: NSPoint(x: mx - 17, y: my + 23))
         p.close()
         fillPath(p, dark)
         NSGraphicsContext.saveGraphicsState()
         p.addClip()
-        fillOval(NSRect(x: -24, y: -216, width: 48, height: 32), hex(0xFF6B7A))
+        fillOval(NSRect(x: mx - 14, y: my + 6, width: 28, height: 17), hex(0xFF7282))
         NSGraphicsContext.restoreGraphicsState()
-        fillPoly([NSPoint(x: -28, y: -236), NSPoint(x: -15, y: -236), NSPoint(x: -21, y: -220)], .white)
-        fillPoly([NSPoint(x: 28, y: -236), NSPoint(x: 15, y: -236), NSPoint(x: 21, y: -220)], .white)
-        strokePath(p, outl, 4.5)
-    case .excited:
-        let m = NSBezierPath(ovalIn: NSRect(x: -23, y: -248, width: 46, height: 40))
-        fillPath(m, dark)
-        NSGraphicsContext.saveGraphicsState()
-        m.addClip()
-        fillOval(NSRect(x: -17, y: -224, width: 34, height: 26), hex(0xFF6B7A))
-        NSGraphicsContext.restoreGraphicsState()
-        strokePath(m, outl, 4.5)
-    default:
+        fillPoly([NSPoint(x: mx - 16, y: my - 4), NSPoint(x: mx - 8, y: my - 4), NSPoint(x: mx - 12, y: my + 5)], .white)
+        fillPoly([NSPoint(x: mx + 16, y: my - 4), NSPoint(x: mx + 8, y: my - 4), NSPoint(x: mx + 12, y: my + 5)], .white)
+        strokePath(p, lineCol, 2.8)
+
+    case .cry:
         let p = NSBezierPath()
-        p.move(to: NSPoint(x: -38, y: -238))
-        p.curve(to: NSPoint(x: 38, y: -238), controlPoint1: NSPoint(x: -22, y: -244), controlPoint2: NSPoint(x: 22, y: -244))
-        p.curve(to: NSPoint(x: -38, y: -238), controlPoint1: NSPoint(x: 30, y: -190), controlPoint2: NSPoint(x: -30, y: -190))
+        p.move(to: NSPoint(x: mx - 17, y: my + 11))
+        p.curve(to: NSPoint(x: mx + 17, y: my + 11),
+                controlPoint1: NSPoint(x: mx - 13, y: my - 11),
+                controlPoint2: NSPoint(x: mx + 13, y: my - 11))
+        p.curve(to: NSPoint(x: mx - 17, y: my + 11),
+                controlPoint1: NSPoint(x: mx + 7, y: my + 17),
+                controlPoint2: NSPoint(x: mx - 7, y: my + 17))
         p.close()
         fillPath(p, dark)
         NSGraphicsContext.saveGraphicsState()
         p.addClip()
-        fillOval(NSRect(x: -25, y: -216, width: 50, height: 34), hex(0xFF6B7A))
+        fillOval(NSRect(x: mx - 11, y: my + 5, width: 22, height: 13), hex(0xFF7282))
         NSGraphicsContext.restoreGraphicsState()
-        if expr == .determined || expr == .cool || expr == .shifty {
-            fillRound(NSRect(x: -28, y: -240, width: 56, height: 10), 4, .white)
+        strokePath(p, lineCol, 2.8)
+
+    case .happy, .excited, .determined:
+        let hw: CGFloat = expr == .excited ? 23 : 20
+        let depth: CGFloat = expr == .excited ? 26 : 20
+        let p = NSBezierPath()
+        p.move(to: NSPoint(x: mx - hw, y: my - 4))
+        p.curve(to: NSPoint(x: mx + hw, y: my - 4),
+                controlPoint1: NSPoint(x: mx - hw * 0.45, y: my - 7),
+                controlPoint2: NSPoint(x: mx + hw * 0.45, y: my - 7))
+        p.curve(to: NSPoint(x: mx - hw, y: my - 4),
+                controlPoint1: NSPoint(x: mx + hw * 0.8, y: my + depth),
+                controlPoint2: NSPoint(x: mx - hw * 0.8, y: my + depth))
+        p.close()
+        fillPath(p, dark)
+        NSGraphicsContext.saveGraphicsState()
+        p.addClip()
+        fillOval(NSRect(x: mx - 13, y: my + depth * 0.32, width: 26, height: 17), hex(0xFF7585))
+        if expr == .determined {
+            fillRound(NSRect(x: mx - 17, y: my - 6, width: 34, height: 7), 3, .white)
         }
-        strokePath(p, outl, 4.5)
+        NSGraphicsContext.restoreGraphicsState()
+        strokePath(p, lineCol, 2.8)
     }
 }
 
-private func drawAccessory(acc: Acc) {
+private func drawFace(expr: Expr, prop: Prop) {
+    if expr == .angry || expr == .fierce {
+        radialGrad(startCenter: NSPoint(x: -10, y: -336), startRadius: 6,
+                   endCenter: NSPoint(x: -10, y: -328), endRadius: 56,
+                   stops: [(hex(0xFF4B2B, 0.40), 0.0), (hex(0xFF4B2B, 0.0), 1.0)])
+    } else if expr == .emo {
+        radialGrad(startCenter: NSPoint(x: -8, y: -358), startRadius: 4,
+                   endCenter: NSPoint(x: -8, y: -348), endRadius: 48,
+                   stops: [(hex(0x3B5998, 0.34), 0.0), (hex(0x3B5998, 0.0), 1.0)])
+    }
+
+    drawEyes(expr: expr)
+    drawMouth(expr: expr)
+
+    if expr == .sweat || expr == .meek {
+        let d = dropShape(cx: 38, top: -364, w: 17, h: 26)
+        fillPath(d, hex(0x7CC7FF)); strokePath(d, hex(0x2C7FC4), 2.5)
+    }
+    if expr == .meek {
+        let d = dropShape(cx: -55, top: -354, w: 13, h: 20)
+        fillPath(d, hex(0x7CC7FF)); strokePath(d, hex(0x2C7FC4), 2.2)
+    }
+    if expr == .angry || expr == .fierce {
+        for (cx, cy) in [(-66.0, -366.0), (-82.0, -384.0), (58.0, -364.0)] {
+            fillOval(NSRect(x: cx - 13, y: cy - 9, width: 26, height: 20), hex(0xFFFFFF, 0.88))
+            fillOval(NSRect(x: cx - 3, y: cy - 16, width: 20, height: 20), hex(0xFFFFFF, 0.88))
+        }
+    }
+    if expr == .dazed && prop != .boxes {
+        drawStr("?", x: -78, y: -396, w: 34, h: 40, size: 34, weight: .heavy, color: cRed)
+        drawStr("?", x: 36, y: -400, w: 34, h: 40, size: 30, weight: .heavy, color: cBlue)
+    }
+}
+
+private func drawAccessory(acc: Acc, bodyClip: NSBezierPath? = nil) {
+    let headOutline = hex(0x523414)
     switch acc {
     case .sunglasses:
-        fillRound(NSRect(x: -86, y: -314, width: 72, height: 54), 18, hex(0x1C1C22))
-        fillRound(NSRect(x: 14, y: -314, width: 72, height: 54), 18, hex(0x1C1C22))
-        line([NSPoint(x: -14, y: -290), NSPoint(x: 14, y: -290)], hex(0x1C1C22), 8)
-        line([NSPoint(x: -104, y: -288), NSPoint(x: -86, y: -296)], hex(0x1C1C22), 7)
-        line([NSPoint(x: 86, y: -296), NSPoint(x: 104, y: -288)], hex(0x1C1C22), 7)
-        line([NSPoint(x: -70, y: -298), NSPoint(x: -52, y: -306)], hex(0xFFFFFF, 0.85), 5)
-        line([NSPoint(x: 30, y: -298), NSPoint(x: 48, y: -306)], hex(0xFFFFFF, 0.85), 5)
+        fillRound(NSRect(x: -56, y: -350, width: 36, height: 27), 10, hex(0x191B22))
+        fillRound(NSRect(x: -10, y: -349, width: 41, height: 28), 10, hex(0x191B22))
+        line([NSPoint(x: -22, y: -338), NSPoint(x: -8, y: -338)], hex(0x191B22), 5.2)
+        line([NSPoint(x: 30, y: -338), NSPoint(x: 42, y: -334)], hex(0x191B22), 4.6)
+        line([NSPoint(x: -48, y: -341), NSPoint(x: -35, y: -345)], hex(0xFFFFFF, 0.82), 3.0)
+        line([NSPoint(x: -1, y: -340), NSPoint(x: 14, y: -345)], hex(0xFFFFFF, 0.82), 3.0)
+
+    case .glasses:
+        strokePath(NSBezierPath(ovalIn: NSRect(x: -54, y: -352, width: 28, height: 30)), hex(0x2E261E), 2.8)
+        strokePath(NSBezierPath(ovalIn: NSRect(x: -6, y: -351, width: 33, height: 33)), hex(0x2E261E), 2.8)
+        line([NSPoint(x: -26, y: -337), NSPoint(x: -6, y: -337)], hex(0x2E261E), 2.8)
+        line([NSPoint(x: 27, y: -336), NSPoint(x: 40, y: -332)], hex(0x2E261E), 2.6)
+
     case .headphones:
         let band = NSBezierPath()
-        band.move(to: NSPoint(x: -109, y: -282))
-        band.curve(to: NSPoint(x: 109, y: -282), controlPoint1: NSPoint(x: -100, y: -456), controlPoint2: NSPoint(x: 100, y: -456))
-        strokePath(band, naiLine, 22)
-        strokePath(band, hex(0x5B6CFF), 13)
-        outlinedRound(NSRect(x: -136, y: -312, width: 38, height: 68), 16, hex(0x5B6CFF), naiLine, 6)
-        outlinedRound(NSRect(x: 98, y: -312, width: 38, height: 68), 16, hex(0x5B6CFF), naiLine, 6)
+        band.move(to: NSPoint(x: -46, y: -322))
+        band.curve(to: NSPoint(x: 44, y: -320), controlPoint1: NSPoint(x: -48, y: -400), controlPoint2: NSPoint(x: 44, y: -400))
+        strokePath(band, headOutline, 13)
+        strokePath(band, hex(0x5568FF), 7.5)
+        outlinedRound(NSRect(x: -60, y: -330, width: 19, height: 36), 9, hex(0x5568FF), headOutline, 3.4)
+        outlinedRound(NSRect(x: 34, y: -328, width: 21, height: 38), 9, hex(0x5568FF), headOutline, 3.4)
+
     case .headband:
-        outlinedRound(NSRect(x: -112, y: -354, width: 224, height: 34), 10, cRed, naiLine, 6)
-        fillOval(NSRect(x: -10, y: -346, width: 20, height: 16), .white)
+        let p = NSBezierPath()
+        p.move(to: NSPoint(x: -42, y: -363))
+        p.curve(to: NSPoint(x: 34, y: -359), controlPoint1: NSPoint(x: -18, y: -371), controlPoint2: NSPoint(x: 12, y: -369))
+        p.line(to: NSPoint(x: 38, y: -348))
+        p.curve(to: NSPoint(x: -44, y: -352), controlPoint1: NSPoint(x: 12, y: -357), controlPoint2: NSPoint(x: -18, y: -359))
+        p.close()
+        fillPath(p, cRed)
+        strokePath(p, headOutline, 2.8)
+        fillOval(NSRect(x: -14, y: -364, width: 11, height: 9), .white)
+
     case .tie:
-        fillPoly([NSPoint(x: -15, y: -192), NSPoint(x: 15, y: -192), NSPoint(x: 11, y: -168), NSPoint(x: -11, y: -168)], cRed)
-        fillPoly([NSPoint(x: -10, y: -168), NSPoint(x: 10, y: -168), NSPoint(x: 20, y: -106), NSPoint(x: 0, y: -90), NSPoint(x: -20, y: -106)], cRed)
-        line([NSPoint(x: 0, y: -162), NSPoint(x: 0, y: -100)], hex(0xA82E23, 0.6), 3)
+        fillPoly([NSPoint(x: -24, y: -274), NSPoint(x: 0, y: -274), NSPoint(x: -4, y: -254), NSPoint(x: -20, y: -254)], cRed)
+        fillPoly([NSPoint(x: -20, y: -254), NSPoint(x: -4, y: -254), NSPoint(x: 6, y: -182), NSPoint(x: -14, y: -162), NSPoint(x: -32, y: -182)], cRed)
+        strokePath({
+            let p = NSBezierPath()
+            p.move(to: NSPoint(x: -24, y: -274)); p.line(to: NSPoint(x: 0, y: -274))
+            p.line(to: NSPoint(x: -4, y: -254)); p.line(to: NSPoint(x: 6, y: -182))
+            p.line(to: NSPoint(x: -14, y: -162)); p.line(to: NSPoint(x: -32, y: -182))
+            p.line(to: NSPoint(x: -20, y: -254)); p.close(); return p
+        }(), hex(0x8C231A, 0.65), 2.5)
+        line([NSPoint(x: -12, y: -246), NSPoint(x: -14, y: -174)], hex(0xA82E23, 0.45), 2.4)
+
     case .lanyard:
-        line([NSPoint(x: -48, y: -192), NSPoint(x: -8, y: -138)], cBlue, 8)
-        line([NSPoint(x: 48, y: -192), NSPoint(x: 8, y: -138)], cBlue, 8)
-        outlinedRound(NSRect(x: -28, y: -144, width: 56, height: 68), 8, .white, naiLine, 5)
-        fillOval(NSRect(x: -13, y: -130, width: 26, height: 26), hex(0xFFD9A8))
-        fillRound(NSRect(x: -17, y: -102, width: 34, height: 14), 4, hex(0xC9D6EA))
-    case .glasses:
-        strokePath(NSBezierPath(ovalIn: NSRect(x: -74, y: -318, width: 64, height: 70)), hex(0x3A2A16), 4)
-        strokePath(NSBezierPath(ovalIn: NSRect(x: 10, y: -318, width: 64, height: 70)), hex(0x3A2A16), 4)
-        line([NSPoint(x: -10, y: -288), NSPoint(x: 10, y: -288)], hex(0x3A2A16), 4)
+        line([NSPoint(x: -44, y: -274), NSPoint(x: -16, y: -214)], cBlue, 6.0)
+        line([NSPoint(x: 42, y: -272), NSPoint(x: -6, y: -214)], cBlue, 6.0)
+        outlinedRound(NSRect(x: -38, y: -218, width: 52, height: 64), 8, .white, headOutline, 3.6)
+        fillOval(NSRect(x: -24, y: -205, width: 24, height: 24), hex(0xFFE07A))
+        fillOval(NSRect(x: -20, y: -198, width: 6, height: 6), hex(0x46C45B))
+        fillOval(NSRect(x: -10, y: -198, width: 6, height: 6), hex(0x46C45B))
+        fillRound(NSRect(x: -28, y: -176, width: 32, height: 12), 4, hex(0xC9D6EA))
+
     case .halo:
-        let ring = NSBezierPath(ovalIn: NSRect(x: -62, y: -416, width: 124, height: 26))
-        strokePath(ring, hex(0xFFD43B, 0.35), 18)
-        strokePath(ring, hex(0xFFD43B), 8)
-        strokePath(ring, hex(0xFFF4B0), 3)
+        let ring = NSBezierPath(ovalIn: NSRect(x: -50, y: -404, width: 92, height: 22))
+        strokePath(ring, hex(0xA86A0A, 0.32), 14)
+        strokePath(ring, hex(0xFFD43B, 0.55), 11)
+        strokePath(ring, hex(0xFFD43B), 6.0)
+        strokePath(ring, hex(0xFFF9D4), 2.4)
+
     case .visor:
-        outlinedRound(NSRect(x: -108, y: -316, width: 216, height: 52), 22, hex(0x12172E), naiLine, 6)
-        line([NSPoint(x: -90, y: -290), NSPoint(x: 90, y: -290)], hex(0x3BE8FF), 7)
-        line([NSPoint(x: -90, y: -290), NSPoint(x: 40, y: -290)], hex(0xFFFFFF, 0.8), 3)
+        let v = roundRect(NSRect(x: -56, y: -351, width: 96, height: 31), 13)
+        fillPath(v, hex(0x111730))
+        strokePath(v, hex(0x3BE8FF, 0.9), 3.0)
+        line([NSPoint(x: -46, y: -335), NSPoint(x: 30, y: -335)], hex(0x3BE8FF), 5.2)
+        line([NSPoint(x: -46, y: -335), NSPoint(x: 4, y: -335)], hex(0xFFFFFF, 0.85), 2.2)
+
     case .overalls:
-        fillRound(NSRect(x: -66, y: -178, width: 132, height: 20), 6, hex(0x3E6BD8))
-        line([NSPoint(x: -52, y: -174), NSPoint(x: -54, y: -120)], hex(0x3E6BD8), 14)
-        line([NSPoint(x: 52, y: -174), NSPoint(x: 54, y: -120)], hex(0x3E6BD8), 14)
-        fillRound(NSRect(x: -70, y: -126, width: 140, height: 84), 24, hex(0x3E6BD8))
-        fillOval(NSRect(x: -60, y: -140, width: 14, height: 14), hex(0xFFD43B))
-        fillOval(NSRect(x: 46, y: -140, width: 14, height: 14), hex(0xFFD43B))
-        fillRound(NSRect(x: -28, y: -102, width: 56, height: 34), 8, hex(0x2C53B0))
+        line([NSPoint(x: -66, y: -234), NSPoint(x: -64, y: -178)], hex(0x3A68D4), 13)
+        line([NSPoint(x: 42, y: -232), NSPoint(x: 40, y: -178)], hex(0x3A68D4), 13)
+        let bib = NSBezierPath()
+        bib.move(to: NSPoint(x: -78, y: -180))
+        bib.line(to: NSPoint(x: 52, y: -180))
+        bib.curve(to: NSPoint(x: 56, y: -112), controlPoint1: NSPoint(x: 66, y: -158), controlPoint2: NSPoint(x: 66, y: -128))
+        bib.curve(to: NSPoint(x: -88, y: -114), controlPoint1: NSPoint(x: 24, y: -96), controlPoint2: NSPoint(x: -52, y: -96))
+        bib.curve(to: NSPoint(x: -78, y: -180), controlPoint1: NSPoint(x: -96, y: -136), controlPoint2: NSPoint(x: -92, y: -162))
+        bib.close()
+        fillPathLinear(bib, from: NSPoint(x: -14, y: -180), to: NSPoint(x: -14, y: -100),
+                       stops: [(hex(0x4778E8), 0.0), (hex(0x2F5AC0), 1.0)])
+        strokePath(bib, hex(0x203E8C, 0.78), 3.0)
+        fillOval(NSRect(x: -70, y: -186, width: 13, height: 13), hex(0xFFD43B))
+        fillOval(NSRect(x: 34, y: -186, width: 13, height: 13), hex(0xFFD43B))
+        fillRound(NSRect(x: -44, y: -158, width: 58, height: 32), 8, hex(0x2A50AE))
+        strokePath(roundRect(NSRect(x: -44, y: -158, width: 58, height: 32), 8), hex(0x7DA7FF, 0.55), 2)
+
     case .blueHair:
         let hair = NSBezierPath()
-        hair.move(to: NSPoint(x: -114, y: -306))
-        hair.curve(to: NSPoint(x: -92, y: -372), controlPoint1: NSPoint(x: -116, y: -340), controlPoint2: NSPoint(x: -108, y: -362))
-        hair.curve(to: NSPoint(x: 0, y: -392), controlPoint1: NSPoint(x: -62, y: -390), controlPoint2: NSPoint(x: -28, y: -396))
-        hair.curve(to: NSPoint(x: 92, y: -372), controlPoint1: NSPoint(x: 28, y: -396), controlPoint2: NSPoint(x: 62, y: -390))
-        hair.curve(to: NSPoint(x: 114, y: -306), controlPoint1: NSPoint(x: 108, y: -362), controlPoint2: NSPoint(x: 116, y: -340))
-        hair.curve(to: NSPoint(x: 70, y: -324), controlPoint1: NSPoint(x: 102, y: -298), controlPoint2: NSPoint(x: 86, y: -314))
-        hair.curve(to: NSPoint(x: 30, y: -338), controlPoint1: NSPoint(x: 56, y: -328), controlPoint2: NSPoint(x: 44, y: -336))
-        hair.curve(to: NSPoint(x: -30, y: -334), controlPoint1: NSPoint(x: 8, y: -328), controlPoint2: NSPoint(x: -12, y: -330))
-        hair.curve(to: NSPoint(x: -70, y: -324), controlPoint1: NSPoint(x: -46, y: -336), controlPoint2: NSPoint(x: -56, y: -328))
-        hair.curve(to: NSPoint(x: -114, y: -306), controlPoint1: NSPoint(x: -86, y: -314), controlPoint2: NSPoint(x: -102, y: -298))
+        hair.move(to: NSPoint(x: -54, y: -334))
+        hair.curve(to: NSPoint(x: -42, y: -378), controlPoint1: NSPoint(x: -60, y: -358), controlPoint2: NSPoint(x: -54, y: -374))
+        hair.curve(to: NSPoint(x: 22, y: -384), controlPoint1: NSPoint(x: -18, y: -396), controlPoint2: NSPoint(x: 8, y: -396))
+        hair.curve(to: NSPoint(x: 62, y: -322), controlPoint1: NSPoint(x: 50, y: -376), controlPoint2: NSPoint(x: 64, y: -348))
+        hair.curve(to: NSPoint(x: 38, y: -344), controlPoint1: NSPoint(x: 52, y: -326), controlPoint2: NSPoint(x: 44, y: -336))
+        hair.line(to: NSPoint(x: 16, y: -354))
+        hair.line(to: NSPoint(x: -8, y: -342))
+        hair.line(to: NSPoint(x: -30, y: -354))
+        hair.line(to: NSPoint(x: -54, y: -334))
         hair.close()
-        fillPath(hair, hex(0x3D7BFF))
-        strokePath(hair, naiLine, 6)
-        fillOval(NSRect(x: 64, y: -366, width: 36, height: 32), hex(0x7FC8FF))
-        fillOval(NSRect(x: 73, y: -359, width: 18, height: 16), hex(0xBFE4FF))
+        fillPathLinear(hair, from: NSPoint(x: -10, y: -394), to: NSPoint(x: 10, y: -328),
+                       stops: [(hex(0x4F90FF), 0.0), (hex(0x265AD6), 1.0)])
+        strokePath(hair, hex(0x1B3A8A, 0.72), 2.8)
+        fillOval(NSRect(x: 24, y: -372, width: 24, height: 22), hex(0x7FC8FF))
+        fillOval(NSRect(x: 30, y: -366, width: 12, height: 10), hex(0xD4EEFF))
+
     case .catEars:
-        // 猫耳发箍（哈基米）
         let band = NSBezierPath()
-        band.move(to: NSPoint(x: -98, y: -352))
-        band.curve(to: NSPoint(x: 0, y: -374), controlPoint1: NSPoint(x: -60, y: -378), controlPoint2: NSPoint(x: -30, y: -374))
-        band.curve(to: NSPoint(x: 98, y: -352), controlPoint1: NSPoint(x: 30, y: -374), controlPoint2: NSPoint(x: 60, y: -378))
-        strokePath(band, hex(0xFF7AA2), 14)
-        for s in [-1.0, 1.0] {
-            let f = CGFloat(s)
+        band.move(to: NSPoint(x: -44, y: -354))
+        band.curve(to: NSPoint(x: 38, y: -350), controlPoint1: NSPoint(x: -20, y: -378), controlPoint2: NSPoint(x: 16, y: -376))
+        strokePath(band, hex(0xFF7AA2), 7.5)
+        for (bx, tipX, ix) in [(-40.0, -54.0, -14.0), (34.0, 46.0, 8.0)] {
             let ear = NSBezierPath()
-            ear.move(to: NSPoint(x: 100 * f, y: -354))
-            ear.line(to: NSPoint(x: 112 * f, y: -430))
-            ear.line(to: NSPoint(x: 42 * f, y: -372))
+            ear.move(to: NSPoint(x: bx, y: -356))
+            ear.line(to: NSPoint(x: tipX, y: -400))
+            ear.line(to: NSPoint(x: ix, y: -368))
             ear.close()
-            fillPath(ear, hex(0xFFD43B))
-            strokePath(ear, naiLine, 6)
-            fillPoly([NSPoint(x: 94 * f, y: -362), NSPoint(x: 102 * f, y: -406), NSPoint(x: 62 * f, y: -374)], hex(0xFFB1C1))
+            fillPath(ear, hex(0xFFE144))
+            strokePath(ear, headOutline, 3.2)
+            fillPoly([NSPoint(x: (bx + tipX) * 0.45 + ix * 0.1, y: -362),
+                      NSPoint(x: tipX * 0.92, y: -389),
+                      NSPoint(x: (ix + tipX) * 0.5, y: -368)], hex(0xFFB1C1))
         }
+
     case .cap:
         let dome = NSBezierPath()
-        dome.move(to: NSPoint(x: -88, y: -354))
-        dome.curve(to: NSPoint(x: 88, y: -354), controlPoint1: NSPoint(x: -86, y: -430), controlPoint2: NSPoint(x: 86, y: -430))
+        dome.move(to: NSPoint(x: -44, y: -356))
+        dome.curve(to: NSPoint(x: 36, y: -354), controlPoint1: NSPoint(x: -42, y: -396), controlPoint2: NSPoint(x: 34, y: -396))
         dome.close()
         fillPath(dome, cRed)
-        strokePath(dome, naiLine, 6)
-        outlinedRound(NSRect(x: 0, y: -362, width: 142, height: 24), 12, cRed, naiLine, 6)
-        fillOval(NSRect(x: -14, y: -420, width: 28, height: 22), hex(0xFFF1BE))
+        strokePath(dome, headOutline, 3.2)
+        outlinedRound(NSRect(x: -74, y: -361, width: 70, height: 14), 7, cRed, headOutline, 3.2)
+        fillOval(NSRect(x: -12, y: -390, width: 16, height: 11), hex(0xFFF1BE))
+
     case .chefHat:
-        outlinedRound(NSRect(x: -52, y: -380, width: 104, height: 32), 10, .white, naiLine, 6)
-        outlinedOval(NSRect(x: -66, y: -424, width: 60, height: 58), .white, naiLine, 6)
-        outlinedOval(NSRect(x: 6, y: -424, width: 60, height: 58), .white, naiLine, 6)
-        outlinedOval(NSRect(x: -31, y: -442, width: 62, height: 62), .white, naiLine, 6)
-        fillRound(NSRect(x: -48, y: -380, width: 96, height: 12), 4, .white)
-        fillRound(NSRect(x: -2, y: -440, width: 42, height: 22), 0, .white)
+        outlinedRound(NSRect(x: -34, y: -374, width: 60, height: 20), 7, .white, headOutline, 3.2)
+        outlinedOval(NSRect(x: -44, y: -400, width: 34, height: 34), .white, headOutline, 3.2)
+        outlinedOval(NSRect(x: 0, y: -400, width: 34, height: 34), .white, headOutline, 3.2)
+        outlinedOval(NSRect(x: -22, y: -410, width: 38, height: 38), .white, headOutline, 3.2)
+        fillRound(NSRect(x: -30, y: -374, width: 52, height: 11), 4, .white)
+        fillOval(NSRect(x: -18, y: -404, width: 32, height: 26), .white)
+
     case .partyHat:
-        fillPoly([NSPoint(x: -56, y: -356), NSPoint(x: 0, y: -424), NSPoint(x: 56, y: -356)], hex(0xFF5B4D))
-        line([NSPoint(x: -34, y: -380), NSPoint(x: 34, y: -380)], hex(0xFFD43B), 9)
-        line([NSPoint(x: -18, y: -402), NSPoint(x: 18, y: -402)], hex(0x5BD1FF), 8)
-        fillOval(NSRect(x: -12, y: -442, width: 24, height: 24), hex(0xFFD43B))
-        line([NSPoint(x: -56, y: -356), NSPoint(x: 0, y: -424)], naiLine, 5)
-        line([NSPoint(x: 56, y: -356), NSPoint(x: 0, y: -424)], naiLine, 5)
+        let tri = NSBezierPath()
+        tri.move(to: NSPoint(x: -32, y: -358))
+        tri.line(to: NSPoint(x: -4, y: -406))
+        tri.line(to: NSPoint(x: 24, y: -356))
+        tri.close()
+        fillPath(tri, hex(0xFF5B4D))
+        NSGraphicsContext.saveGraphicsState()
+        tri.addClip()
+        line([NSPoint(x: -30, y: -372), NSPoint(x: 24, y: -372)], hex(0xFFD43B), 6.5)
+        line([NSPoint(x: -20, y: -388), NSPoint(x: 14, y: -388)], hex(0x5BD1FF), 5.5)
+        NSGraphicsContext.restoreGraphicsState()
+        strokePath(tri, headOutline, 3.0)
+        fillOval(NSRect(x: -12, y: -415, width: 16, height: 16), hex(0xFFD43B))
+
     case .robe:
-        line([NSPoint(x: -66, y: -182), NSPoint(x: 58, y: -98)], naiLine, 34)
-        line([NSPoint(x: -66, y: -182), NSPoint(x: 58, y: -98)], hex(0xE68A2E), 24)
-        fillOval(NSRect(x: -24, y: -172, width: 48, height: 48), hex(0xFFD43B))
-        fillOval(NSRect(x: -10, y: -154, width: 20, height: 20), hex(0xE68A2E))
+        // 裁剪到身体轮廓内，袈裟完美贴合大肚皮不外溢！
+        NSGraphicsContext.saveGraphicsState()
+        bodyClip?.addClip()
+        line([NSPoint(x: -96, y: -242), NSPoint(x: 108, y: -102)], hex(0x8C4312, 0.78), 36)
+        line([NSPoint(x: -96, y: -242), NSPoint(x: 108, y: -102)], hex(0xE88928), 28)
+        fillOval(NSRect(x: -46, y: -222, width: 34, height: 34), hex(0xFFD43B))
+        fillOval(NSRect(x: -36, y: -212, width: 14, height: 14), hex(0xE88928))
+        NSGraphicsContext.restoreGraphicsState()
+
     case .chickenHat:
-        fillOval(NSRect(x: -32, y: -410, width: 36, height: 38), cRed)
-        fillOval(NSRect(x: -4, y: -426, width: 36, height: 42), cRed)
-        fillOval(NSRect(x: 20, y: -410, width: 34, height: 36), cRed)
+        fillOval(NSRect(x: -22, y: -392, width: 20, height: 22), cRed)
+        fillOval(NSRect(x: -7, y: -400, width: 22, height: 26), cRed)
+        fillOval(NSRect(x: 8, y: -390, width: 20, height: 22), cRed)
+
     case .scarf:
-        outlinedRound(NSRect(x: -78, y: -204, width: 156, height: 38), 16, hex(0xFF8A3D), naiLine, 6)
-        outlinedRound(NSRect(x: 36, y: -182, width: 36, height: 64), 12, hex(0xFF8A3D), naiLine, 6)
-        line([NSPoint(x: 42, y: -134), NSPoint(x: 42, y: -122)], hex(0xFFD43B), 6)
-        line([NSPoint(x: 56, y: -134), NSPoint(x: 56, y: -122)], hex(0xFFD43B), 6)
+        outlinedRound(NSRect(x: -54, y: -282, width: 112, height: 28), 12, hex(0xFF8A3D), headOutline, 3.4)
+        outlinedRound(NSRect(x: 18, y: -264, width: 26, height: 58), 10, hex(0xFF8A3D), headOutline, 3.4)
+        line([NSPoint(x: 24, y: -216), NSPoint(x: 24, y: -207)], hex(0xFFD43B), 4.2)
+        line([NSPoint(x: 35, y: -216), NSPoint(x: 35, y: -207)], hex(0xFFD43B), 4.2)
+
     default:
         break
     }
 }
 
-private func drawArm(_ pts: [NSPoint], width: CGFloat = 34) {
-    line(pts, naiLine, width + 12)
-    line(pts, naiFill, width)
-    guard pts.count >= 2, let last = pts.last else { return }
-    let prev = pts[pts.count - 2]
-    let hx = last.x, hy = last.y
-    let paw = NSBezierPath(ovalIn: NSRect(x: hx - 22, y: hy - 22, width: 44, height: 44))
-    fillPath(paw, naiFill)
-    strokePath(paw, naiLine, 6)
-    var dx = hx - prev.x, dy = hy - prev.y
-    let len = max(1, sqrt(dx * dx + dy * dy))
-    dx /= len; dy /= len
-    // 肉垫
-    let px = hx + dx * 2, py = hy + dy * 2
-    fillOval(NSRect(x: px - 11, y: py - 11, width: 22, height: 22), hex(0xFFA56B, 0.95))
-    // 三根小爪
-    let baseAng = atan2(dy, dx)
-    for k in [-0.62, 0.0, 0.62] {
-        let ang = baseAng + CGFloat(k)
-        let cx = hx + cos(ang) * 21, cy = hy + sin(ang) * 21
-        fillOval(NSRect(x: cx - 4.5, y: cy - 4.5, width: 9, height: 9), hex(0x9A6424))
+/// 丝滑二次贝塞尔包络手臂 + 标志性“黄→深棕灰渐变”圆钝小爪（零折角、肩部与身体无缝融合）
+private func drawNaiArm(shoulder p0: NSPoint, elbow p1: NSPoint, hand p2: NSPoint,
+                        rShoulder: CGFloat = 24, rMid: CGFloat = 20, rWrist: CGFloat = 13.5,
+                        isForeground: Bool = true, showArmpitCrease: Bool = false) {
+    let steps = 16
+    var leftPts: [NSPoint] = []
+    var rightPts: [NSPoint] = []
+
+    func eval(_ t: CGFloat) -> (NSPoint, NSPoint) {
+        let u = 1 - t
+        let pt = NSPoint(x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
+                         y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y)
+        let tx = 2 * u * (p1.x - p0.x) + 2 * t * (p2.x - p1.x)
+        let ty = 2 * u * (p1.y - p0.y) + 2 * t * (p2.y - p1.y)
+        let len = max(0.001, sqrt(tx * tx + ty * ty))
+        return (pt, NSPoint(x: tx / len, y: ty / len))
+    }
+
+    func radiusAt(_ t: CGFloat) -> CGFloat {
+        // 平滑包络：肩部丰满 → 肘部圆润微胖 → 手腕细巧 → 手掌略圆钝
+        if t < 0.5 {
+            let k = t / 0.5
+            let s = k * k * (3 - 2 * k)
+            return rShoulder * (1 - s) + rMid * s
+        } else {
+            let k = (t - 0.5) / 0.5
+            let s = k * k * (3 - 2 * k)
+            return rMid * (1 - s) + rWrist * s
+        }
+    }
+
+    for i in 0...steps {
+        let t = CGFloat(i) / CGFloat(steps)
+        let (pt, tan) = eval(t)
+        let n = NSPoint(x: -tan.y, y: tan.x)
+        let r = radiusAt(t)
+        leftPts.append(NSPoint(x: pt.x + n.x * r, y: pt.y + n.y * r))
+        rightPts.append(NSPoint(x: pt.x - n.x * r, y: pt.y - n.y * r))
+    }
+
+    let (_, endTan) = eval(1.0)
+    let endNorm = NSPoint(x: -endTan.y, y: endTan.x)
+    let (_, startTan) = eval(0.0)
+
+    let arm = NSBezierPath()
+    arm.move(to: leftPts[0])
+    for pt in leftPts.dropFirst() { arm.line(to: pt) }
+
+    // 圆润小爪手尖（带微弧度的肉感小拳/小爪）
+    let capSteps = 8
+    for i in 1..<capSteps {
+        let ang = CGFloat(i) / CGFloat(capSteps) * .pi
+        let along = sin(ang) * rWrist * 1.48
+        let across = cos(ang) * rWrist
+        arm.line(to: NSPoint(x: p2.x + endTan.x * along + endNorm.x * across,
+                             y: p2.y + endTan.y * along + endNorm.y * across))
+    }
+
+    for pt in rightPts.reversed() { arm.line(to: pt) }
+    // 肩根部圆弧封闭，藏入躯干内部
+    arm.curve(to: leftPts[0],
+              controlPoint1: NSPoint(x: p0.x - startTan.x * rShoulder * 0.55, y: p0.y - startTan.y * rShoulder * 0.55),
+              controlPoint2: NSPoint(x: p0.x - startTan.x * rShoulder * 0.55, y: p0.y - startTan.y * rShoulder * 0.55))
+    arm.close()
+
+    NSGraphicsContext.saveGraphicsState()
+    arm.addClip()
+    // 1. 与躯干完全一致的世界坐标明黄→金橙纵向渐变（肩部零色差无缝融合！）
+    linearGrad(from: NSPoint(x: -20, y: -372), to: NSPoint(x: 24, y: 0), stops: [
+        (hex(isForeground ? 0xFFF159 : 0xFFE846), 0.0),
+        (hex(isForeground ? 0xFFE336 : 0xFCD628), 0.28),
+        (hex(isForeground ? 0xFFCB24 : 0xF3BC18), 0.60),
+        (hex(0xEE9F1C), 0.85),
+        (hex(0xDC8B15), 1.0),
+    ])
+    // 2. 手臂外侧柔和 3D 圆柱高光（增强立体软胶肉感）
+    let (midPt, midTan) = eval(0.45)
+    let hlCenter = NSPoint(x: midPt.x - midTan.y * 5, y: midPt.y + midTan.x * 5 - 8)
+    radialGrad(startCenter: hlCenter, startRadius: 2,
+               endCenter: midPt, endRadius: 56,
+               stops: [(hex(0xFFFAA6, isForeground ? 0.34 : 0.20), 0.0), (hex(0xFFE336, 0.0), 1.0)])
+
+    // 3. 标志性手腕到小爪的“黄→棕灰→深炭灰”自然渐变
+    let gradStart = NSPoint(x: p2.x - endTan.x * 40, y: p2.y - endTan.y * 40)
+    let gradEnd = NSPoint(x: p2.x + endTan.x * (rWrist * 1.45), y: p2.y + endTan.y * (rWrist * 1.45))
+    linearGrad(from: gradStart, to: gradEnd, stops: [
+        (hex(0xA88A40, 0.0), 0.0),
+        (hex(0x7C6A47, 0.58), 0.46),
+        (naiHandDark.withAlphaComponent(0.95), 0.78),
+        (naiHandDeep, 1.0),
+    ])
+    // 4. 小手指浅浅分界纹
+    for k in [-0.30, 0.30] {
+        let f0 = NSPoint(x: p2.x + endTan.x * (rWrist * 0.72) + endNorm.x * (rWrist * CGFloat(k)),
+                         y: p2.y + endTan.y * (rWrist * 0.72) + endNorm.y * (rWrist * CGFloat(k)))
+        let f1 = NSPoint(x: f0.x + endTan.x * 9, y: f0.y + endTan.y * 9)
+        line([f0, f1], hex(0x231E1A, 0.52), 2.2)
+    }
+    NSGraphicsContext.restoreGraphicsState()
+
+    // 只沿外缘与手掌画极细柔边（从 t=0.22 开始，肩部彻底融进躯干，无接缝！）
+    let rim = NSBezierPath()
+    let startIdx = 4
+    rim.move(to: leftPts[startIdx])
+    for pt in leftPts[(startIdx + 1)...] { rim.line(to: pt) }
+    for i in 1..<capSteps {
+        let ang = CGFloat(i) / CGFloat(capSteps) * .pi
+        let along = sin(ang) * rWrist * 1.48
+        let across = cos(ang) * rWrist
+        rim.line(to: NSPoint(x: p2.x + endTan.x * along + endNorm.x * across,
+                             y: p2.y + endTan.y * along + endNorm.y * across))
+    }
+    for pt in rightPts[startIdx...].reversed() { rim.line(to: pt) }
+    strokePath(rim, hex(0x7A4F14, 0.28), 1.8)
+
+    if showArmpitCrease {
+        // 参考图标志性的柔软腋下暗折痕
+        let crease = NSBezierPath()
+        crease.move(to: NSPoint(x: p0.x - 16, y: p0.y - 4))
+        crease.curve(to: NSPoint(x: p0.x + 2, y: p0.y + 24),
+                     controlPoint1: NSPoint(x: p0.x - 10, y: p0.y + 8),
+                     controlPoint2: NSPoint(x: p0.x - 2, y: p0.y + 18))
+        strokePath(crease, hex(0x9E570E, 0.42), 2.8)
     }
 }
 
-private func drawArms(pose: Pose) {
-    let ySh: CGFloat = -166
+private func drawBackArm(pose: Pose) {
     switch pose {
-    case .wave:
-        drawArm([NSPoint(x: -98, y: ySh), NSPoint(x: -130, y: -112)])
-        drawArm([NSPoint(x: 98, y: ySh), NSPoint(x: 148, y: -208), NSPoint(x: 154, y: -252)])
-    case .flex:
-        drawArm([NSPoint(x: -98, y: ySh), NSPoint(x: -154, y: -186), NSPoint(x: -140, y: -240)])
-        drawArm([NSPoint(x: 98, y: ySh), NSPoint(x: 154, y: -186), NSPoint(x: 140, y: -240)])
-    case .dance:
-        drawArm([NSPoint(x: -98, y: ySh), NSPoint(x: -154, y: -214)])
-        drawArm([NSPoint(x: 98, y: ySh), NSPoint(x: 158, y: -150)])
-    case .run:
-        drawArm([NSPoint(x: -98, y: ySh), NSPoint(x: -144, y: -132)])
-        drawArm([NSPoint(x: 98, y: ySh), NSPoint(x: 146, y: -200)])
-    case .keyboard:
-        drawArm([NSPoint(x: -98, y: -160), NSPoint(x: -122, y: -116)])
-        drawArm([NSPoint(x: 98, y: -160), NSPoint(x: 122, y: -116)])
-    case .drink:
-        drawArm([NSPoint(x: -98, y: ySh), NSPoint(x: -130, y: -112)])
-        drawArm([NSPoint(x: 98, y: -160), NSPoint(x: 140, y: -194), NSPoint(x: 116, y: -230)])
-    case .thumbs:
-        drawArm([NSPoint(x: -98, y: ySh), NSPoint(x: -130, y: -112)])
-        drawArm([NSPoint(x: 98, y: ySh), NSPoint(x: 140, y: -216)])
-        outlinedRound(NSRect(x: 122, y: -268, width: 22, height: 40), 11, naiFill, naiLine, 6)
-        fillOval(NSRect(x: 128, y: -274, width: 10, height: 10), hex(0x9A6424))
-        fillOval(NSRect(x: 140, y: -272, width: 10, height: 10), hex(0x9A6424))
-    case .float:
-        drawArm([NSPoint(x: -98, y: ySh), NSPoint(x: -146, y: -218)])
-        drawArm([NSPoint(x: 98, y: ySh), NSPoint(x: 146, y: -218)])
-    case .sit:
-        drawArm([NSPoint(x: -98, y: -160), NSPoint(x: -124, y: -116)])
-        drawArm([NSPoint(x: 98, y: -160), NSPoint(x: 124, y: -116)])
     case .peek:
         break
-    default:
-        drawArm([NSPoint(x: -98, y: ySh), NSPoint(x: -130, y: -112)])
-        drawArm([NSPoint(x: 98, y: ySh), NSPoint(x: 130, y: -112)])
-    }
-}
-
-private func drawLegs(pose: Pose) {
-    if pose == .peek { return }
-    struct Leg { var x: CGFloat; var y: CGFloat; var w: CGFloat; var h: CGFloat }
-    var legs: [Leg] = []
-    switch pose {
+    case .flex:
+        drawNaiArm(shoulder: NSPoint(x: -82, y: -222), elbow: NSPoint(x: -152, y: -206), hand: NSPoint(x: -134, y: -264),
+                   rShoulder: 22, rMid: 18, rWrist: 12.5, isForeground: false)
+    case .dance:
+        drawNaiArm(shoulder: NSPoint(x: -84, y: -222), elbow: NSPoint(x: -136, y: -242), hand: NSPoint(x: -158, y: -292),
+                   rShoulder: 22, rMid: 17, rWrist: 12, isForeground: false)
     case .run:
-        legs = [Leg(x: -114, y: -34, w: 76, h: 46), Leg(x: 40, y: -44, w: 76, h: 46)]
+        drawNaiArm(shoulder: NSPoint(x: -84, y: -222), elbow: NSPoint(x: -136, y: -188), hand: NSPoint(x: -154, y: -150),
+                   rShoulder: 22, rMid: 17, rWrist: 12, isForeground: false)
     case .float:
-        legs = [Leg(x: -90, y: -26, w: 70, h: 46), Leg(x: 20, y: -18, w: 70, h: 46)]
+        drawNaiArm(shoulder: NSPoint(x: -86, y: -220), elbow: NSPoint(x: -134, y: -232), hand: NSPoint(x: -162, y: -262),
+                   rShoulder: 22, rMid: 17, rWrist: 12, isForeground: false)
+    case .keyboard:
+        drawNaiArm(shoulder: NSPoint(x: -86, y: -214), elbow: NSPoint(x: -130, y: -156), hand: NSPoint(x: -72, y: -124),
+                   rShoulder: 22, rMid: 17, rWrist: 12, isForeground: false)
     case .sit:
-        legs = [Leg(x: -98, y: -30, w: 82, h: 40), Leg(x: 16, y: -30, w: 82, h: 40)]
+        drawNaiArm(shoulder: NSPoint(x: -88, y: -216), elbow: NSPoint(x: -126, y: -154), hand: NSPoint(x: -110, y: -102),
+                   rShoulder: 22, rMid: 17, rWrist: 12, isForeground: false)
     default:
-        legs = [Leg(x: -96, y: -36, w: 76, h: 46), Leg(x: 20, y: -36, w: 76, h: 46)]
-    }
-    for l in legs {
-        let r = NSRect(x: l.x, y: l.y, width: l.w, height: l.h)
-        outlinedRound(r, 22, hex(0xFFB316), naiLine, 6)
-        let cy = r.maxY - 10
-        let cx = r.midX
-        for k in -1...1 {
-            fillOval(NSRect(x: cx + CGFloat(k) * 20 - 6, y: cy - 6, width: 12, height: 12), hex(0x9A6424))
-        }
+        // 参考图同款：左臂从左肩后顺滑自然垂落，无肩部凸起
+        drawNaiArm(shoulder: NSPoint(x: -76, y: -214), elbow: NSPoint(x: -126, y: -164), hand: NSPoint(x: -108, y: -108),
+                   rShoulder: 19, rMid: 17.5, rWrist: 12.5, isForeground: false)
     }
 }
 
-private func drawLocalProps(pose: Pose, prop: Prop) {
+private func drawFrontArm(pose: Pose) {
+    switch pose {
+    case .peek:
+        break
+    case .wave:
+        drawNaiArm(shoulder: NSPoint(x: 78, y: -216), elbow: NSPoint(x: 142, y: -226), hand: NSPoint(x: 152, y: -292),
+                   rShoulder: 24, rMid: 19, rWrist: 13, isForeground: true, showArmpitCrease: false)
+    case .flex:
+        drawNaiArm(shoulder: NSPoint(x: 78, y: -216), elbow: NSPoint(x: 152, y: -206), hand: NSPoint(x: 132, y: -266),
+                   rShoulder: 24, rMid: 20, rWrist: 13, isForeground: true, showArmpitCrease: false)
+    case .dance:
+        drawNaiArm(shoulder: NSPoint(x: 80, y: -216), elbow: NSPoint(x: 140, y: -186), hand: NSPoint(x: 162, y: -144),
+                   rShoulder: 24, rMid: 19, rWrist: 13, isForeground: true, showArmpitCrease: true)
+    case .run:
+        drawNaiArm(shoulder: NSPoint(x: 78, y: -216), elbow: NSPoint(x: 136, y: -226), hand: NSPoint(x: 148, y: -272),
+                   rShoulder: 24, rMid: 19, rWrist: 13, isForeground: true, showArmpitCrease: false)
+    case .keyboard:
+        drawNaiArm(shoulder: NSPoint(x: 80, y: -212), elbow: NSPoint(x: 126, y: -156), hand: NSPoint(x: 68, y: -124),
+                   rShoulder: 24, rMid: 18, rWrist: 12, isForeground: true, showArmpitCrease: true)
+    case .drink:
+        drawNaiArm(shoulder: NSPoint(x: 80, y: -214), elbow: NSPoint(x: 136, y: -204), hand: NSPoint(x: 92, y: -242),
+                   rShoulder: 24, rMid: 19, rWrist: 13, isForeground: true, showArmpitCrease: false)
+    case .thumbs:
+        drawNaiArm(shoulder: NSPoint(x: 78, y: -216), elbow: NSPoint(x: 138, y: -206), hand: NSPoint(x: 146, y: -252),
+                   rShoulder: 24, rMid: 19, rWrist: 13, isForeground: true, showArmpitCrease: false)
+        // 竖起清晰可爱的深棕灰大拇指（双击 666）
+        let thumb = roundRect(NSRect(x: 136, y: -298, width: 20, height: 38), 10)
+        fillPath(thumb, naiHandDark)
+        strokePath(thumb, hex(0x2B241E, 0.55), 2.2)
+    case .float:
+        drawNaiArm(shoulder: NSPoint(x: 78, y: -216), elbow: NSPoint(x: 134, y: -230), hand: NSPoint(x: 160, y: -260),
+                   rShoulder: 23, rMid: 18, rWrist: 13, isForeground: true, showArmpitCrease: false)
+    case .sit:
+        drawNaiArm(shoulder: NSPoint(x: 80, y: -214), elbow: NSPoint(x: 128, y: -168), hand: NSPoint(x: 92, y: -116),
+                   rShoulder: 24, rMid: 18, rWrist: 13, isForeground: true, showArmpitCrease: true)
+    default:
+        // 参考图灵魂叉腰姿势：柔润圆弧右肘外拱，深灰小手搭在饱满圆肚皮右下侧！
+        drawNaiArm(shoulder: NSPoint(x: 80, y: -216), elbow: NSPoint(x: 144, y: -178), hand: NSPoint(x: 78, y: -120),
+                   rShoulder: 25, rMid: 21, rWrist: 14, isForeground: true, showArmpitCrease: true)
+    }
+}
+
+private func drawSitLegs() {
+    for (sx, ex, flip) in [(-52.0, -114.0, -1.0), (52.0, 116.0, 1.0)] {
+        let f = CGFloat(flip)
+        let leg = NSBezierPath()
+        leg.move(to: NSPoint(x: sx, y: -74))
+        leg.curve(to: NSPoint(x: ex, y: -22), controlPoint1: NSPoint(x: sx + 28 * f, y: -70), controlPoint2: NSPoint(x: ex - 12 * f, y: -42))
+        leg.curve(to: NSPoint(x: ex - 8 * f, y: -4), controlPoint1: NSPoint(x: ex + 7 * f, y: -12), controlPoint2: NSPoint(x: ex + 2 * f, y: -4))
+        leg.curve(to: NSPoint(x: sx - 6 * f, y: -26), controlPoint1: NSPoint(x: ex - 34 * f, y: -8), controlPoint2: NSPoint(x: sx + 14 * f, y: -18))
+        leg.close()
+        fillPathLinear(leg, from: NSPoint(x: sx, y: -74), to: NSPoint(x: ex, y: -4),
+                       stops: [(hex(0xF7B91A), 0.0), (hex(0xE89B17), 0.78), (hex(0x8A6C3D), 1.0)])
+        strokePath(leg, naiContour, 1.8)
+    }
+}
+
+private func drawLocalProps(pose: Pose, prop: Prop, bodyClip: NSBezierPath? = nil) {
     switch prop {
     case .whiteFlag:
-        line([NSPoint(x: 118, y: -200), NSPoint(x: 132, y: -44)], cInk, 7)
+        // 旗杆稳稳插在右手深灰小爪里
+        line([NSPoint(x: 84, y: -116), NSPoint(x: 138, y: -262)], cInk, 5.8)
         let flag = NSBezierPath()
-        flag.move(to: NSPoint(x: 128, y: -208))
-        flag.line(to: NSPoint(x: 200, y: -196))
-        flag.line(to: NSPoint(x: 184, y: -174))
-        flag.line(to: NSPoint(x: 200, y: -152))
-        flag.line(to: NSPoint(x: 128, y: -144))
+        flag.move(to: NSPoint(x: 136, y: -264))
+        flag.line(to: NSPoint(x: 216, y: -250))
+        flag.line(to: NSPoint(x: 198, y: -226))
+        flag.line(to: NSPoint(x: 216, y: -202))
+        flag.line(to: NSPoint(x: 124, y: -198))
         flag.close()
         fillPath(flag, .white)
-        strokePath(flag, cInk, 5)
-        drawStr("老实", x: 132, y: -195, w: 58, h: 40, size: 22, weight: .heavy, color: cRed)
+        strokePath(flag, cInk, 4.5)
+        drawStr("老实", x: 134, y: -248, w: 66, h: 38, size: 22, weight: .heavy, color: cRed)
+
     case .fan:
-        let cx: CGFloat = 148, cy: CGFloat = -178
+        let cx: CGFloat = 158, cy: CGFloat = -224
         for i in 0..<6 {
             let ang = CGFloat(i) / 6 * .pi * 2
-            let px = cx + cos(ang) * 30, py = cy + sin(ang) * 30
-            fillOval(NSRect(x: px - 22, y: py - 22, width: 44, height: 44), hex(0xFFB1C1, 0.95))
+            let px = cx + cos(ang) * 26, py = cy + sin(ang) * 26
+            fillOval(NSRect(x: px - 20, y: py - 20, width: 40, height: 40), hex(0xFFB1C1, 0.95))
         }
-        fillOval(NSRect(x: cx - 14, y: cy - 14, width: 28, height: 28), hex(0xFFF1BE))
-        strokePath(NSBezierPath(ovalIn: NSRect(x: cx - 56, y: cy - 56, width: 112, height: 112)), cInk, 5)
-        line([NSPoint(x: cx, y: cy + 50), NSPoint(x: 130, y: -84)], cInk, 10)
-        line([NSPoint(x: 80, y: -250), NSPoint(x: 120, y: -236)], hex(0xFFFFFF, 0.9), 6)
-        line([NSPoint(x: 92, y: -272), NSPoint(x: 128, y: -266)], hex(0xFFFFFF, 0.9), 6)
+        fillOval(NSRect(x: cx - 12, y: cy - 12, width: 24, height: 24), hex(0xFFF1BE))
+        strokePath(NSBezierPath(ovalIn: NSRect(x: cx - 50, y: cy - 50, width: 100, height: 100)), cInk, 4.5)
+        line([NSPoint(x: cx - 10, y: cy + 44), NSPoint(x: 86, y: -116)], cInk, 8.5)
+        line([NSPoint(x: 80, y: -272), NSPoint(x: 116, y: -262)], hex(0xFFFFFF, 0.9), 5)
+        line([NSPoint(x: 90, y: -292), NSPoint(x: 124, y: -286)], hex(0xFFFFFF, 0.9), 5)
+
     case .fish:
-        let bx: CGFloat = 132, by: CGFloat = -22
-        fillPoly([NSPoint(x: bx + 56, y: by + 20), NSPoint(x: bx + 96, y: by - 2), NSPoint(x: bx + 96, y: by + 40)], hex(0x58B7F0))
-        outlinedOval(NSRect(x: bx, y: by, width: 88, height: 44), hex(0x7FC8FF), cInk, 5)
-        fillOval(NSRect(x: bx + 16, y: by + 14, width: 9, height: 9), cInk)
+        let bx: CGFloat = 136, by: CGFloat = -54
+        fillPoly([NSPoint(x: bx + 56, y: by + 20), NSPoint(x: bx + 94, y: by - 2), NSPoint(x: bx + 94, y: by + 40)], hex(0x58B7F0))
+        outlinedOval(NSRect(x: bx, y: by, width: 84, height: 42), hex(0x7FC8FF), cInk, 4.5)
+        fillOval(NSRect(x: bx + 16, y: by + 13, width: 8, height: 8), cInk)
         let bw = NSBezierPath()
-        bw.move(to: NSPoint(x: bx + 24, y: by + 20))
-        bw.curve(to: NSPoint(x: bx + 40, y: by + 20), controlPoint1: NSPoint(x: bx + 28, y: by + 30), controlPoint2: NSPoint(x: bx + 36, y: by + 30))
-        strokePath(bw, cInk, 4)
+        bw.move(to: NSPoint(x: bx + 24, y: by + 19))
+        bw.curve(to: NSPoint(x: bx + 40, y: by + 19), controlPoint1: NSPoint(x: bx + 28, y: by + 28), controlPoint2: NSPoint(x: bx + 36, y: by + 28))
+        strokePath(bw, cInk, 3.8)
+
     case .waterCup:
-        outlinedRound(NSRect(x: 116, y: -104, width: 52, height: 68), 12, hex(0xEAF6FF), cInk, 5)
-        fillRound(NSRect(x: 122, y: -66, width: 40, height: 24), 8, hex(0x6FC2FF))
-        line([NSPoint(x: 146, y: -102), NSPoint(x: 160, y: -132)], cRed, 7)
-        fillOval(NSRect(x: 130, y: -92, width: 8, height: 14), hex(0xFFFFFF, 0.9))
+        outlinedRound(NSRect(x: 128, y: -178, width: 50, height: 66), 12, hex(0xEAF6FF), cInk, 4.5)
+        fillRound(NSRect(x: 134, y: -140, width: 38, height: 22), 7, hex(0x6FC2FF))
+        line([NSPoint(x: 158, y: -176), NSPoint(x: 172, y: -206)], cRed, 6.5)
+        fillOval(NSRect(x: 142, y: -166, width: 8, height: 14), hex(0xFFFFFF, 0.9))
+
     case .dumbbell:
-        line([NSPoint(x: 108, y: -26), NSPoint(x: 216, y: -26)], cInk, 12)
-        outlinedRound(NSRect(x: 96, y: -52, width: 24, height: 52), 8, hex(0x5B6478), cInk, 5)
-        outlinedRound(NSRect(x: 204, y: -52, width: 24, height: 52), 8, hex(0x5B6478), cInk, 5)
-        outlinedRound(NSRect(x: 118, y: -44, width: 16, height: 36), 6, hex(0x8A94AB), cInk, 4)
-        outlinedRound(NSRect(x: 190, y: -44, width: 16, height: 36), 6, hex(0x8A94AB), cInk, 4)
+        let y: CGFloat = (pose == .flex) ? -274 : -34
+        let x0: CGFloat = (pose == .flex) ? 94 : 114
+        line([NSPoint(x: x0, y: y), NSPoint(x: x0 + 96, y: y)], cInk, 11)
+        outlinedRound(NSRect(x: x0 - 10, y: y - 24, width: 22, height: 48), 7, hex(0x5B6478), cInk, 4.5)
+        outlinedRound(NSRect(x: x0 + 84, y: y - 24, width: 22, height: 48), 7, hex(0x5B6478), cInk, 4.5)
+        outlinedRound(NSRect(x: x0 + 10, y: y - 16, width: 14, height: 32), 5, hex(0x8A94AB), cInk, 3.8)
+        outlinedRound(NSRect(x: x0 + 72, y: y - 16, width: 14, height: 32), 5, hex(0x8A94AB), cInk, 3.8)
+
     case .coffee:
-        outlinedRound(NSRect(x: 82, y: -222, width: 60, height: 74), 12, .white, cInk, 5)
-        fillRound(NSRect(x: 82, y: -204, width: 60, height: 34), 6, hex(0xA9714B))
-        fillRound(NSRect(x: 78, y: -230, width: 68, height: 14), 6, hex(0x5B3A22))
-        fillOval(NSRect(x: 102, y: -192, width: 20, height: 16), hex(0xFFF1BE))
+        let cx: CGFloat = (pose == .drink) ? 62 : 122
+        let cy: CGFloat = (pose == .drink) ? -286 : -196
+        outlinedRound(NSRect(x: cx, y: cy, width: 54, height: 68), 12, .white, cInk, 4.5)
+        fillRound(NSRect(x: cx, y: cy + 16, width: 54, height: 30), 5, hex(0xA9714B))
+        fillRound(NSRect(x: cx - 4, y: cy - 8, width: 62, height: 14), 6, hex(0x5B3A22))
+        fillOval(NSRect(x: cx + 17, y: cy + 25, width: 20, height: 15), hex(0xFFF1BE))
         let s1 = NSBezierPath()
-        s1.move(to: NSPoint(x: 100, y: -240)); s1.curve(to: NSPoint(x: 100, y: -270), controlPoint1: NSPoint(x: 88, y: -250), controlPoint2: NSPoint(x: 112, y: -260))
+        s1.move(to: NSPoint(x: cx + 16, y: cy - 16)); s1.curve(to: NSPoint(x: cx + 16, y: cy - 40), controlPoint1: NSPoint(x: cx + 6, y: cy - 24), controlPoint2: NSPoint(x: cx + 26, y: cy - 32))
         let s2 = NSBezierPath()
-        s2.move(to: NSPoint(x: 126, y: -240)); s2.curve(to: NSPoint(x: 126, y: -270), controlPoint1: NSPoint(x: 114, y: -250), controlPoint2: NSPoint(x: 138, y: -260))
-        strokePath(s1, hex(0xFFFFFF, 0.8), 5); strokePath(s2, hex(0xFFFFFF, 0.8), 5)
+        s2.move(to: NSPoint(x: cx + 38, y: cy - 16)); s2.curve(to: NSPoint(x: cx + 38, y: cy - 40), controlPoint1: NSPoint(x: cx + 28, y: cy - 24), controlPoint2: NSPoint(x: cx + 48, y: cy - 32))
+        strokePath(s1, hex(0xFFFFFF, 0.8), 4.2); strokePath(s2, hex(0xFFFFFF, 0.8), 4.2)
+
     case .milkTea:
-        line([NSPoint(x: 104, y: -206), NSPoint(x: 124, y: -252)], hex(0xFF6F91), 9)
-        outlinedRound(NSRect(x: 70, y: -212, width: 68, height: 84), 14, hex(0xF7E1BC), cInk, 5)
-        fillRound(NSRect(x: 76, y: -196, width: 56, height: 62), 10, hex(0xE7C28F))
-        fillRound(NSRect(x: 66, y: -220, width: 76, height: 16), 8, hex(0xFFF6E6))
-        strokePath(roundRect(NSRect(x: 66, y: -220, width: 76, height: 16), 8), cInk, 5)
-        for (bx, by) in [(86.0, -150.0), (104.0, -142.0), (120.0, -152.0), (96.0, -132.0), (114.0, -134.0)] {
-            fillOval(NSRect(x: bx - 7, y: by - 7, width: 14, height: 14), hex(0x4A2C1A))
+        let mx: CGFloat = 60, my: CGFloat = -286
+        line([NSPoint(x: mx + 26, y: my + 4), NSPoint(x: mx + 2, y: my - 34)], hex(0xFF6F91), 7.5)
+        outlinedRound(NSRect(x: mx, y: my, width: 60, height: 74), 14, hex(0xF7E1BC), cInk, 4.5)
+        fillRound(NSRect(x: mx + 6, y: my + 14, width: 48, height: 54), 9, hex(0xE7C28F))
+        fillRound(NSRect(x: mx - 4, y: my - 8, width: 68, height: 14), 7, hex(0xFFF6E6))
+        strokePath(roundRect(NSRect(x: mx - 4, y: my - 8, width: 68, height: 14), 7), cInk, 4.5)
+        for (bx, by) in [(mx + 15, my + 52), (mx + 30, my + 58), (mx + 44, my + 50), (mx + 23, my + 64), (mx + 38, my + 64)] {
+            fillOval(NSRect(x: bx - 5.5, y: by - 5.5, width: 11, height: 11), hex(0x4A2C1A))
         }
+
     case .bucket:
         let p = NSBezierPath()
-        p.move(to: NSPoint(x: 108, y: -92)); p.line(to: NSPoint(x: 102, y: -10)); p.line(to: NSPoint(x: 204, y: -10)); p.line(to: NSPoint(x: 198, y: -92)); p.close()
-        fillPath(p, .white); strokePath(p, cInk, 5)
+        p.move(to: NSPoint(x: 146, y: -96)); p.line(to: NSPoint(x: 140, y: -12)); p.line(to: NSPoint(x: 238, y: -12)); p.line(to: NSPoint(x: 232, y: -96)); p.close()
+        fillPath(p, .white); strokePath(p, cInk, 4.5)
         NSGraphicsContext.saveGraphicsState(); p.addClip()
-        for i in 0..<4 { fillRound(NSRect(x: 118 + CGFloat(i) * 24, y: -96, width: 12, height: 90), 4, cRed) }
+        for i in 0..<4 { fillRound(NSRect(x: 156 + CGFloat(i) * 23, y: -100, width: 12, height: 92), 4, cRed) }
         NSGraphicsContext.restoreGraphicsState()
-        fillOval(NSRect(x: 104, y: -100, width: 98, height: 24), .white)
-        strokePath(NSBezierPath(ovalIn: NSRect(x: 104, y: -100, width: 98, height: 24)), cInk, 5)
-        drawStr("V我50", x: 112, y: -72, w: 88, h: 40, size: 22, weight: .heavy, color: cRed)
+        fillOval(NSRect(x: 142, y: -104, width: 94, height: 22), .white)
+        strokePath(NSBezierPath(ovalIn: NSRect(x: 142, y: -104, width: 94, height: 22)), cInk, 4.5)
+        drawStr("V我50", x: 148, y: -74, w: 86, h: 38, size: 22, weight: .heavy, color: cRed)
+
     case .woodenFish:
-        outlinedOval(NSRect(x: 30, y: -44, width: 150, height: 58), hex(0xC87832), cInk, 6)
+        outlinedOval(NSRect(x: 68, y: -56, width: 134, height: 52), hex(0xC87832), cInk, 5.2)
         let slit = NSBezierPath()
-        slit.move(to: NSPoint(x: 58, y: -20)); slit.curve(to: NSPoint(x: 128, y: -22), controlPoint1: NSPoint(x: 80, y: -8), controlPoint2: NSPoint(x: 106, y: -10))
-        strokePath(slit, cInk, 5)
-        fillOval(NSRect(x: 62, y: -32, width: 10, height: 10), cInk)
-        line([NSPoint(x: 160, y: -66), NSPoint(x: 206, y: -104)], cInk, 8)
-        fillOval(NSRect(x: 194, y: -118, width: 28, height: 28), hex(0xC87832))
-        strokePath(NSBezierPath(ovalIn: NSRect(x: 194, y: -118, width: 28, height: 28)), cInk, 5)
-        drawStr("+1", x: 182, y: -170, w: 80, h: 44, size: 34, weight: .heavy, color: hex(0xFFD43B))
+        slit.move(to: NSPoint(x: 92, y: -32)); slit.curve(to: NSPoint(x: 156, y: -34), controlPoint1: NSPoint(x: 112, y: -20), controlPoint2: NSPoint(x: 136, y: -22))
+        strokePath(slit, cInk, 4.2)
+        fillOval(NSRect(x: 96, y: -44, width: 9, height: 9), cInk)
+        line([NSPoint(x: 94, y: -116), NSPoint(x: 156, y: -72)], cInk, 7.2)
+        fillOval(NSRect(x: 144, y: -86, width: 26, height: 26), hex(0xC87832))
+        strokePath(NSBezierPath(ovalIn: NSRect(x: 144, y: -86, width: 26, height: 26)), cInk, 4.2)
+        // 功德 +1 带清晰暖棕底描影
+        drawStr("功德 +1", x: 122, y: -162, w: 130, h: 42, size: 28, weight: .heavy, color: hex(0x6E380B, 0.7))
+        drawStr("功德 +1", x: 120, y: -164, w: 130, h: 42, size: 28, weight: .heavy, color: hex(0xFFE55A))
+
     case .rose:
-        line([NSPoint(x: 116, y: -116), NSPoint(x: 132, y: -216)], hex(0x2FA25B), 7)
-        fillPoly([NSPoint(x: 126, y: -160), NSPoint(x: 156, y: -176), NSPoint(x: 134, y: -186)], hex(0x3EC477))
-        let cx: CGFloat = 132, cy: CGFloat = -224
+        line([NSPoint(x: 148, y: -288), NSPoint(x: 168, y: -344)], hex(0x2FA25B), 6.0)
+        fillPoly([NSPoint(x: 157, y: -310), NSPoint(x: 184, y: -318), NSPoint(x: 163, y: -328)], hex(0x3EC477))
+        let cx: CGFloat = 170, cy: CGFloat = -350
         for i in 0..<5 {
             let ang = CGFloat(i) / 5 * .pi * 2
-            fillOval(NSRect(x: cx + cos(ang) * 18 - 22, y: cy + sin(ang) * 18 - 22, width: 44, height: 44), hex(0x3D7BFF))
+            fillOval(NSRect(x: cx + cos(ang) * 13 - 17, y: cy + sin(ang) * 13 - 17, width: 34, height: 34), hex(0x3D7BFF))
         }
-        fillOval(NSRect(x: cx - 16, y: cy - 16, width: 32, height: 32), hex(0x8FCBFF))
-        fillOval(NSRect(x: cx - 6, y: cy - 6, width: 12, height: 12), hex(0x2C5BD8))
+        fillOval(NSRect(x: cx - 12, y: cy - 12, width: 24, height: 24), hex(0x8FCBFF))
+        fillOval(NSRect(x: cx - 5, y: cy - 5, width: 10, height: 10), hex(0x2C5BD8))
+
     case .basketball:
-        let r = NSRect(x: 122, y: -88, width: 78, height: 78)
+        let r = NSRect(x: 136, y: -120, width: 76, height: 76)
         fillOval(r, hex(0xF58B2B))
-        strokePath(NSBezierPath(ovalIn: r), cInk, 5)
-        line([NSPoint(x: 122, y: -49), NSPoint(x: 200, y: -49)], cInk, 4)
-        line([NSPoint(x: 161, y: -88), NSPoint(x: 161, y: -10)], cInk, 4)
-        let a1 = NSBezierPath(); a1.move(to: NSPoint(x: 138, y: -80)); a1.curve(to: NSPoint(x: 138, y: -18), controlPoint1: NSPoint(x: 152, y: -62), controlPoint2: NSPoint(x: 152, y: -36)); strokePath(a1, cInk, 4)
-        let a2 = NSBezierPath(); a2.move(to: NSPoint(x: 184, y: -80)); a2.curve(to: NSPoint(x: 184, y: -18), controlPoint1: NSPoint(x: 170, y: -62), controlPoint2: NSPoint(x: 170, y: -36)); strokePath(a2, cInk, 4)
+        strokePath(NSBezierPath(ovalIn: r), cInk, 4.5)
+        line([NSPoint(x: 136, y: -82), NSPoint(x: 212, y: -82)], cInk, 3.8)
+        line([NSPoint(x: 174, y: -120), NSPoint(x: 174, y: -44)], cInk, 3.8)
+        let a1 = NSBezierPath(); a1.move(to: NSPoint(x: 152, y: -112)); a1.curve(to: NSPoint(x: 152, y: -52), controlPoint1: NSPoint(x: 166, y: -94), controlPoint2: NSPoint(x: 166, y: -70)); strokePath(a1, cInk, 3.8)
+        let a2 = NSBezierPath(); a2.move(to: NSPoint(x: 196, y: -112)); a2.curve(to: NSPoint(x: 196, y: -52), controlPoint1: NSPoint(x: 182, y: -94), controlPoint2: NSPoint(x: 182, y: -70)); strokePath(a2, cInk, 3.8)
+
     case .bell:
-        fillOval(NSRect(x: 128, y: -206, width: 60, height: 60), hex(0xFFD43B))
-        strokePath(NSBezierPath(ovalIn: NSRect(x: 128, y: -206, width: 60, height: 60)), cInk, 6)
-        fillOval(NSRect(x: 150, y: -184, width: 16, height: 16), cInk)
+        fillOval(NSRect(x: 126, y: -326, width: 50, height: 50), hex(0xFFD43B))
+        strokePath(NSBezierPath(ovalIn: NSRect(x: 126, y: -326, width: 50, height: 50)), cInk, 4.8)
+        fillOval(NSRect(x: 143, y: -309, width: 16, height: 16), cInk)
         for i in 0..<2 {
-            let rr = NSRect(x: 112 - CGFloat(i) * 14, y: -222 - CGFloat(i) * 14, width: 92 + CGFloat(i) * 28, height: 92 + CGFloat(i) * 28)
-            let p = NSBezierPath(ovalIn: rr)
-            strokePath(p, hex(0xFFFFFF, 0.85 - CGFloat(i) * 0.3), 5)
+            let rr = NSRect(x: 112 - CGFloat(i) * 12, y: -340 - CGFloat(i) * 12, width: 78 + CGFloat(i) * 24, height: 78 + CGFloat(i) * 24)
+            strokePath(NSBezierPath(ovalIn: rr), hex(0xFFFFFF, 0.85 - CGFloat(i) * 0.3), 4.2)
         }
+
     case .questionMarks:
-        fillRound(NSRect(x: -296, y: -372, width: 116, height: 116), 30, hex(0xFFFFFF, 0.9))
-        drawStr("?", x: -296, y: -360, w: 116, h: 100, size: 84, weight: .heavy, color: cPurple, align: .center)
-        fillRound(NSRect(x: 196, y: -330, width: 94, height: 94), 26, hex(0xFFFFFF, 0.9))
-        drawStr("?", x: 196, y: -320, w: 94, h: 80, size: 66, weight: .heavy, color: cBlue, align: .center)
-        fillRound(NSRect(x: 188, y: -112, width: 72, height: 72), 22, hex(0xFFFFFF, 0.9))
-        drawStr("!", x: 188, y: -106, w: 72, h: 64, size: 52, weight: .heavy, color: cRed, align: .center)
+        fillRound(NSRect(x: -290, y: -372, width: 110, height: 110), 28, hex(0xFFFFFF, 0.92))
+        drawStr("?", x: -290, y: -362, w: 110, h: 96, size: 80, weight: .heavy, color: cPurple, align: .center)
+        fillRound(NSRect(x: 192, y: -336, width: 92, height: 92), 24, hex(0xFFFFFF, 0.92))
+        drawStr("?", x: 192, y: -326, w: 92, h: 78, size: 64, weight: .heavy, color: cBlue, align: .center)
+        fillRound(NSRect(x: 188, y: -126, width: 70, height: 70), 20, hex(0xFFFFFF, 0.92))
+        drawStr("!", x: 188, y: -120, w: 70, h: 62, size: 50, weight: .heavy, color: cRed, align: .center)
+
     case .star:
-        sparkle(160, -176, 30, hex(0xFFE37A))
-        sparkle(212, -120, 16, hex(0xFFFFFF))
-        sparkle(-172, -120, 20, hex(0xFFE37A))
-        sparkle(-140, -60, 12, hex(0xFFFFFF))
+        sparkle(164, -220, 28, hex(0xFFE37A))
+        sparkle(216, -150, 15, hex(0xFFFFFF))
+        sparkle(-172, -160, 20, hex(0xFFE37A))
+        sparkle(-144, -92, 12, hex(0xFFFFFF))
+
     case .speaker:
         outlinedRound(NSRect(x: 190, y: -190, width: 112, height: 160), 16, hex(0x2A2A38), cInk, 6)
         fillOval(NSRect(x: 212, y: -146, width: 68, height: 68), hex(0x4B4B63))
@@ -736,21 +1154,37 @@ private func drawLocalProps(pose: Pose, prop: Prop) {
         fillOval(NSRect(x: 234, y: -158, width: 24, height: 24), hex(0x181822))
         drawStr("♪", x: 296, y: -236, w: 60, h: 60, size: 54, weight: .bold, color: cYellow)
         drawStr("♫", x: 160, y: -286, w: 60, h: 60, size: 46, weight: .bold, color: cPink)
+
     case .sash:
-        line([NSPoint(x: -66, y: -182), NSPoint(x: 58, y: -98)], naiLine, 40)
-        line([NSPoint(x: -66, y: -182), NSPoint(x: 58, y: -98)], cRed, 30)
-        drawStr("抽象", x: -54, y: -172, w: 96, h: 60, size: 28, weight: .heavy, color: hex(0xFFE37A))
+        // 裁剪到身体轮廓内，红绶带贴合饱满圆肚皮！
+        NSGraphicsContext.saveGraphicsState()
+        bodyClip?.addClip()
+        line([NSPoint(x: -96, y: -242), NSPoint(x: 108, y: -102)], hex(0x6B1C14, 0.8), 40)
+        line([NSPoint(x: -96, y: -242), NSPoint(x: 108, y: -102)], cRed, 30)
+        NSGraphicsContext.saveGraphicsState()
+        let rot = NSAffineTransform()
+        rot.translateX(by: 0, yBy: -176)
+        rot.rotate(byDegrees: 34)
+        rot.concat()
+        drawStr("抽 象", x: -46, y: -18, w: 92, h: 36, size: 24, weight: .heavy, color: hex(0xFFE37A))
+        NSGraphicsContext.restoreGraphicsState()
+        NSGraphicsContext.restoreGraphicsState()
+
     case .grass:
         for i in 0..<5 {
-            let dx = CGFloat(i - 2) * 9
+            let dx = CGFloat(i - 2) * 7
             let p = NSBezierPath()
-            p.move(to: NSPoint(x: 24, y: -226))
-            p.curve(to: NSPoint(x: 24 + dx * 2, y: -260 - abs(dx)), controlPoint1: NSPoint(x: 24 + dx * 0.4, y: -238), controlPoint2: NSPoint(x: 24 + dx * 1.4, y: -250))
-            strokePath(p, hex(0x3BB25B), 6)
+            p.move(to: NSPoint(x: mouthPos.x - 16, y: mouthPos.y + 1))
+            p.curve(to: NSPoint(x: mouthPos.x - 44 + dx * 1.4, y: mouthPos.y - 24 - abs(dx)),
+                    controlPoint1: NSPoint(x: mouthPos.x - 28, y: mouthPos.y - 6),
+                    controlPoint2: NSPoint(x: mouthPos.x - 38 + dx, y: mouthPos.y - 16))
+            strokePath(p, hex(0x36AD55), 5)
         }
+
     case .neon:
-        drawStr("下班", x: 240, y: -330, w: 200, h: 100, size: 78, weight: .heavy, color: hex(0x3BE8FF))
+        drawStr("下班", x: 230, y: -330, w: 200, h: 100, size: 78, weight: .heavy, color: hex(0x3BE8FF))
         drawStr("准点", x: -330, y: -230, w: 200, h: 100, size: 64, weight: .heavy, color: hex(0xFF6BCB))
+
     case .confetti:
         for i in 0..<22 {
             let fx = -380 + CGFloat((i * 137) % 760)
@@ -759,6 +1193,7 @@ private func drawLocalProps(pose: Pose, prop: Prop) {
             if i % 3 == 0 { sparkle(fx, fy, 12 + CGFloat(i % 3) * 3, c) }
             else { fillRound(NSRect(x: fx, y: fy, width: 14, height: 8), 3, c) }
         }
+
     case .lightBeam:
         for i in 0..<9 {
             let ang = -CGFloat.pi * 0.86 + CGFloat(i) * .pi * 0.09
@@ -766,31 +1201,39 @@ private func drawLocalProps(pose: Pose, prop: Prop) {
             let x1 = cos(ang) * 420, y1 = -170 + sin(ang) * 420
             let x2 = cos(ang + 0.035) * 420, y2 = -170 + sin(ang + 0.035) * 420
             p.move(to: NSPoint(x: 0, y: -170)); p.line(to: NSPoint(x: x1, y: y1)); p.line(to: NSPoint(x: x2, y: y2)); p.close()
-            fillPath(p, hex(0xFFE37A, 0.4))
+            fillPath(p, hex(0xFFF3B0, 0.44))
         }
+
     case .lightning:
         let bolt = [NSPoint(x: 214, y: -410), NSPoint(x: 160, y: -250), NSPoint(x: 204, y: -250), NSPoint(x: 176, y: -110), NSPoint(x: 268, y: -280), NSPoint(x: 222, y: -280), NSPoint(x: 270, y: -410)]
         fillPoly(bolt, hex(0xFFE37A))
         line(bolt + [bolt[0]], hex(0xFFFFFF), 4)
+
     case .stars:
         for (sx, sy, sr) in [(220.0, -300.0, 18.0), (270.0, -210.0, 10.0), (-250.0, -280.0, 14.0), (-200.0, -190.0, 9.0), (160.0, -120.0, 8.0)] {
             sparkle(CGFloat(sx), CGFloat(sy), CGFloat(sr), hex(0xFFE37A))
         }
+
     case .boxes:
-        for (bx, by, bw, bh, c) in [(-160.0, -338.0, 96.0, 82.0, UInt32(0x9B7CFF)), (150.0, -320.0, 84.0, 72.0, UInt32(0x3BE8FF))] {
+        for (bx, by, bw, bh, c) in [(-180.0, -342.0, 94.0, 80.0, UInt32(0x9B7CFF)), (150.0, -326.0, 84.0, 72.0, UInt32(0x3BE8FF))] {
             let r = roundRect(NSRect(x: bx, y: by, width: bw, height: bh), 16)
             fillPath(r, hex(c, 0.35)); strokePath(r, hex(c, 0.95), 5)
             drawStr("?", x: bx, y: by + 8, w: bw, h: bh - 12, size: 48, weight: .heavy, color: hex(c))
         }
+
     case .pillow, .coconut, .grill, .ringLight, .none:
         break
     }
 }
 
-
 private func drawNaiRig(pose: Pose, expr: Expr, acc: Acc, prop: Prop, shadow: Bool) {
-    if shadow && pose != .float && pose != .lie {
-        fillOval(NSRect(x: -104, y: -18, width: 208, height: 36), hex(0x000000, 0.10))
+    if shadow && pose != .float && pose != .lie && pose != .peek {
+        fillOval(NSRect(x: -92, y: -13, width: 204, height: 26), hex(0x000000, 0.12))
+    }
+
+    // 光之奶龙圣光画在背后，人物发光更有层次！
+    if prop == .lightBeam {
+        drawLocalProps(pose: pose, prop: .lightBeam)
     }
 
     // 黑化气场
@@ -799,74 +1242,114 @@ private func drawNaiRig(pose: Pose, expr: Expr, acc: Acc, prop: Prop, shadow: Bo
         let n = 18
         for i in 0..<(n * 2) {
             let ang = CGFloat(i) / CGFloat(n * 2) * .pi * 2
-            let r: CGFloat = (i % 2 == 0) ? 214 : 160
-            pts.append(NSPoint(x: cos(ang) * r, y: -196 + sin(ang) * r * 0.98))
+            let r: CGFloat = (i % 2 == 0) ? 206 : 154
+            pts.append(NSPoint(x: cos(ang) * r, y: -196 + sin(ang) * r * 1.02))
         }
-        fillPoly(pts, hex(0x3A1A72, 0.9))
+        fillPoly(pts, hex(0x3A1A72, 0.88))
         var inner: [NSPoint] = []
         for i in 0..<(n * 2) {
             let ang = CGFloat(i) / CGFloat(n * 2) * .pi * 2
-            let r: CGFloat = (i % 2 == 0) ? 176 : 136
-            inner.append(NSPoint(x: cos(ang) * r, y: -196 + sin(ang) * r * 0.98))
+            let r: CGFloat = (i % 2 == 0) ? 168 : 130
+            inner.append(NSPoint(x: cos(ang) * r, y: -196 + sin(ang) * r * 1.02))
         }
-        fillPoly(inner, hex(0x7B2CFF, 0.8))
+        fillPoly(inner, hex(0x7B2CFF, 0.78))
     }
 
-    // 尾巴
-    let tail = NSBezierPath()
-    tail.move(to: NSPoint(x: 92, y: -82))
-    tail.curve(to: NSPoint(x: 186, y: -132), controlPoint1: NSPoint(x: 136, y: -66), controlPoint2: NSPoint(x: 178, y: -86))
-    strokePath(tail, naiLine, 48)
-    strokePath(tail, hex(0xFFC01C), 36)
-    fillOval(NSRect(x: 118, y: -106, width: 18, height: 16), hex(0xC9872E, 0.85))
-    fillOval(NSRect(x: 148, y: -120, width: 12, height: 11), hex(0xC9872E, 0.85))
+    // 1. 左侧后景手臂
+    drawBackArm(pose: pose)
 
-    // 腿和爪子
-    drawLegs(pose: pose)
-
-    // 梨形身体（黄色渐变）
-    let body = naiSilhouette()
+    // 2. 浑圆一体梨形身体 + 锥形小长腿（柔和 3D 黏土光影）
+    let body = naiUnifiedBody(pose: pose)
     NSGraphicsContext.saveGraphicsState()
     body.addClip()
-    if let grad = NSGradient(colors: [hex(0xFFE45C), hex(0xFFCB22), hex(0xFFA90E)]) {
-        grad.draw(from: NSPoint(x: -70, y: -384), to: NSPoint(x: 46, y: -6), options: [])
+
+    linearGrad(from: NSPoint(x: -20, y: -372), to: NSPoint(x: 24, y: 0), stops: [
+        (hex(0xFFF159), 0.0),
+        (hex(0xFFE336), 0.28),
+        (hex(0xFFCB24), 0.60),
+        (hex(0xF0A61E), 0.84),
+        (hex(0xE09217), 1.0),
+    ])
+
+    // 顶光与肩背柔光
+    radialGrad(startCenter: NSPoint(x: -8, y: -356), startRadius: 4,
+               endCenter: NSPoint(x: -2, y: -332), endRadius: 72,
+               stops: [(hex(0xFFFCA8, 0.62), 0.0), (hex(0xFFF682, 0.0), 1.0)])
+    radialGrad(startCenter: NSPoint(x: 28, y: -260), startRadius: 10,
+               endCenter: NSPoint(x: 18, y: -230), endRadius: 112,
+               stops: [(hex(0xFFF78A, 0.34), 0.0), (hex(0xFFE336, 0.0), 1.0)])
+
+    // 下巴与大肚皮下缘立体阴影
+    radialGrad(startCenter: NSPoint(x: -20, y: -288), startRadius: 4,
+               endCenter: NSPoint(x: -16, y: -280), endRadius: 54,
+               stops: [(hex(0xD88714, 0.26), 0.0), (hex(0xD88714, 0.0), 1.0)])
+    radialGrad(startCenter: NSPoint(x: 12, y: -82), startRadius: 18,
+               endCenter: NSPoint(x: 12, y: -110), endRadius: 118,
+               stops: [(hex(0xCA720E, 0.28), 0.0), (hex(0xCA720E, 0.0), 1.0)])
+
+    // 脚尖极柔和暖棕收尾（克制轻盈，不显脏）
+    if pose != .sit && pose != .peek {
+        linearGrad(from: NSPoint(x: 0, y: -20), to: NSPoint(x: 0, y: 2), stops: [
+            (hex(0x7A5A2B, 0.0), 0.0),
+            (hex(0x7A5A2B, 0.28), 0.72),
+            (hex(0x5E472D, 0.52), 1.0),
+        ])
     }
-    if expr == .angry || expr == .fierce {
-        fillOval(NSRect(x: -118, y: -388, width: 236, height: 214), hex(0xFF5A36, 0.30))
+
+    // 超大拱形奶白色肚皮
+    let belly = naiBellyPath()
+    fillPathRadial(belly,
+                   startCenter: NSPoint(x: -44, y: -218), startRadius: 12,
+                   endCenter: NSPoint(x: -24, y: -178), endRadius: 118,
+                   stops: [
+                       (hex(0xFCF8EC), 0.0),
+                       (hex(0xF5ECD7), 0.58),
+                       (hex(0xE8D7B8), 0.88),
+                       (hex(0xDAC198), 1.0),
+                   ])
+    strokePath(belly, hex(0xE0B566, 0.22), 2.8)
+
+    NSGraphicsContext.restoreGraphicsState()
+
+    strokePath(body, naiContour, 2.0)
+
+    // 3. 坐姿伸出的双腿
+    if pose == .sit {
+        drawSitLegs()
     }
-    NSGraphicsContext.restoreGraphicsState()
-    strokePath(body, naiLine, 6)
 
-    // 奶油色肚皮
-    let belly = NSBezierPath(ovalIn: NSRect(x: -64, y: -152, width: 128, height: 138))
-    NSGraphicsContext.saveGraphicsState()
-    belly.addClip()
-    NSGradient(colors: [hex(0xFFF6C6), hex(0xFFEBA5)])?.draw(from: NSPoint(x: 0, y: -152), to: NSPoint(x: 0, y: -14), options: [])
-    NSGraphicsContext.restoreGraphicsState()
-    strokePath(belly, hex(0xEFCB78, 0.9), 3)
+    // 4. 穿戴在身体上的服装配饰
+    if acc == .overalls || acc == .robe || acc == .tie || acc == .lanyard || acc == .scarf {
+        drawAccessory(acc: acc, bodyClip: body)
+    }
 
-    // 棕色小斑点
-    fillOval(NSRect(x: 86, y: -166, width: 24, height: 20), hex(0xC9872E, 0.85))
-    fillOval(NSRect(x: 104, y: -142, width: 16, height: 14), hex(0xC9872E, 0.85))
-    fillOval(NSRect(x: 72, y: -148, width: 11, height: 10), hex(0xC9872E, 0.85))
+    // 5. 脸部
+    drawFace(expr: expr, prop: prop)
 
-    // 打字姿势的笔记本
+    // 6. 头部配饰
+    if acc != .overalls && acc != .robe && acc != .tie && acc != .lanyard && acc != .scarf && acc != .darkAura {
+        drawAccessory(acc: acc, bodyClip: body)
+    }
+
+    // 7. 斜挎彩带（裁剪到身体）
+    if prop == .sash {
+        drawLocalProps(pose: pose, prop: .sash, bodyClip: body)
+    }
+
+    // 8. 打字姿势的笔记本
     if pose == .keyboard {
-        outlinedRound(NSRect(x: -98, y: -94, width: 196, height: 80), 12, hex(0xC9D6EA), naiLine, 6)
-        fillOval(NSRect(x: -14, y: -62, width: 28, height: 28), hex(0x8FA6D8))
-        fillRound(NSRect(x: -108, y: -18, width: 216, height: 15), 6, hex(0xE6ECF5))
-        strokePath(roundRect(NSRect(x: -108, y: -18, width: 216, height: 15), 6), naiLine, 5)
+        outlinedRound(NSRect(x: -84, y: -138, width: 164, height: 68), 12, hex(0xD0DCF0), hex(0x523414), 4.0)
+        fillOval(NSRect(x: -13, y: -113, width: 22, height: 22), hex(0x8FA6D8))
+        outlinedRound(NSRect(x: -94, y: -74, width: 184, height: 13), 6, hex(0xEAEFF8), hex(0x523414), 3.6)
     }
 
-    // 手臂
-    drawArms(pose: pose)
+    // 9. 右侧前景手臂
+    drawFrontArm(pose: pose)
 
-    // 脸
-    drawFace(expr: expr)
-    drawAccessory(acc: acc)
-
-    // 道具
-    drawLocalProps(pose: pose, prop: prop)
+    // 10. 其余道具
+    if prop != .sash && prop != .lightBeam {
+        drawLocalProps(pose: pose, prop: prop, bodyClip: body)
+    }
 }
 
 func drawNai(x: CGFloat, y: CGFloat, s: CGFloat, pose: Pose, expr: Expr, acc: Acc, prop: Prop = .none, shadow: Bool = true) {
@@ -890,18 +1373,17 @@ func drawNaiTilted(x: CGFloat, y: CGFloat, s: CGFloat, angle: CGFloat, pose: Pos
     NSGraphicsContext.restoreGraphicsState()
 }
 
-/// 只画一颗奶龙头，用于菜单栏图标、logo 等。
+/// 奶娃头像特写（菜单栏图标、左上角品牌胶囊、图鉴标题）
 func drawNaiHead(cx: CGFloat, cy: CGFloat, h: CGFloat, expr: Expr = .normal, acc: Acc = .none) {
-    let s = h / 220
+    let s = h / 146
     NSGraphicsContext.saveGraphicsState()
     let t = NSAffineTransform()
-    t.translateX(by: cx, yBy: cy + 280 * s)
+    t.translateX(by: cx + 6 * s, yBy: cy + 318 * s)
     t.scale(by: s)
     t.concat()
-    NSGraphicsContext.saveGraphicsState()
-    NSBezierPath(rect: NSRect(x: -132, y: -400, width: 264, height: 238)).addClip()
-    drawNaiRig(pose: .stand, expr: expr, acc: acc, prop: .none, shadow: false)
-    NSGraphicsContext.restoreGraphicsState()
+    let clip = NSBezierPath(ovalIn: NSRect(x: -82, y: -390, width: 152, height: 152))
+    clip.addClip()
+    drawNaiRig(pose: .peek, expr: expr, acc: acc, prop: .none, shadow: false)
     NSGraphicsContext.restoreGraphicsState()
 }
 
@@ -1411,7 +1893,7 @@ private func drawNeonClub() {
     line([NSPoint(x: 500, y: 50), NSPoint(x: 500, y: 146)], hex(0x8D9BB8), 4)
     let arc = NSBezierPath(ovalIn: NSRect(x: 468, y: 50, width: 60, height: 96)); strokePath(arc, hex(0x8D9BB8), 4)
     // 光束
-    for (x1, x2, c) in [(500.0, 120.0, 0xFF6BCB), (500.0, 880.0, 0x3BE8FF), (500.0, 300.0, 0xFFE37A)] {
+    for (_, x2, c) in [(500.0, 120.0, 0xFF6BCB), (500.0, 880.0, 0x3BE8FF), (500.0, 300.0, 0xFFE37A)] {
         let p = NSBezierPath(); p.move(to: NSPoint(x: 500, y: 110)); p.line(to: NSPoint(x: x2, y: 380)); p.line(to: NSPoint(x: x2 + 90, y: 400)); p.line(to: NSPoint(x: 500, y: 110)); p.close()
         fillPath(p, hex(UInt32(c), 0.14))
     }
@@ -1688,21 +2170,31 @@ private func drawSceneBackground(_ scene: Scene) {
 private func drawSceneForeground(_ scene: Scene) {
     switch scene {
     case .cubicle:
-        // 工位隔板挡住下半身，只露出偷感十足的脑袋
-        let wall = NSRect(x: -20, y: 430, width: 1040, height: 60)
+        // 工位隔板挡住下半身，露出偷感十足的奶娃小圆头与扶着隔板的两只深灰小手
+        let wall = NSRect(x: -20, y: 374, width: 1040, height: 110)
         fillRound(wall, 0, hex(0x86A6D6))
-        fillRound(NSRect(x: -20, y: 430, width: 1040, height: 12), 0, hex(0xB5CCEA))
-        line([NSPoint(x: -20, y: 430), NSPoint(x: 1020, y: 430)], cInk, 5)
+        fillRound(NSRect(x: -20, y: 374, width: 1040, height: 12), 0, hex(0xB5CCEA))
+        line([NSPoint(x: -20, y: 374), NSPoint(x: 1020, y: 374)], cInk, 5)
+        // 两只小手搭在隔板上沿偷看
+        for gx in [454.0, 572.0] {
+            let paw = NSBezierPath(ovalIn: NSRect(x: gx - 23, y: 360, width: 46, height: 26))
+            fillPathRadial(paw, startCenter: NSPoint(x: gx, y: 368), startRadius: 2,
+                           endCenter: NSPoint(x: gx, y: 374), endRadius: 24,
+                           stops: [(hex(0x6D6257), 0.0), (naiHandDark, 0.7), (naiHandDeep, 1.0)])
+            strokePath(paw, hex(0x2B241E, 0.6), 2.4)
+            line([NSPoint(x: gx - 7, y: 373), NSPoint(x: gx - 7, y: 382)], hex(0x231E1A, 0.6), 2.4)
+            line([NSPoint(x: gx + 7, y: 373), NSPoint(x: gx + 7, y: 382)], hex(0x231E1A, 0.6), 2.4)
+        }
         // 一条摸上来的鱼
         let fish = NSBezierPath()
-        fish.move(to: NSPoint(x: 760, y: 412))
-        fish.curve(to: NSPoint(x: 830, y: 412), controlPoint1: NSPoint(x: 784, y: 388), controlPoint2: NSPoint(x: 812, y: 388))
-        fish.curve(to: NSPoint(x: 760, y: 412), controlPoint1: NSPoint(x: 812, y: 434), controlPoint2: NSPoint(x: 784, y: 434))
+        fish.move(to: NSPoint(x: 750, y: 356))
+        fish.curve(to: NSPoint(x: 820, y: 356), controlPoint1: NSPoint(x: 774, y: 332), controlPoint2: NSPoint(x: 802, y: 332))
+        fish.curve(to: NSPoint(x: 750, y: 356), controlPoint1: NSPoint(x: 802, y: 378), controlPoint2: NSPoint(x: 774, y: 378))
         fillPath(fish, hex(0x7FC8FF)); strokePath(fish, cInk, 5)
-        fillPoly([NSPoint(x: 826, y: 412), NSPoint(x: 854, y: 396), NSPoint(x: 854, y: 428)], hex(0x58B7F0))
-        fillOval(NSRect(x: 782, y: 404, width: 8, height: 8), cInk)
-        fillRound(NSRect(x: 250, y: 450, width: 70, height: 70), 8, hex(0xFFE37A))
-        drawStr("摸鱼中", x: 246, y: 452, w: 78, h: 66, size: 20, weight: .heavy, color: cInk)
+        fillPoly([NSPoint(x: 816, y: 356), NSPoint(x: 844, y: 340), NSPoint(x: 844, y: 372)], hex(0x58B7F0))
+        fillOval(NSRect(x: 772, y: 348, width: 8, height: 8), cInk)
+        fillRound(NSRect(x: 250, y: 396, width: 84, height: 52), 8, hex(0xFFE37A))
+        drawStr("摸鱼中", x: 250, y: 408, w: 84, h: 32, size: 20, weight: .heavy, color: cInk)
     default:
         break
     }
@@ -1712,29 +2204,31 @@ private func drawCardCharacter(_ card: Card) {
     let p = card.prop
     switch card.pose {
     case .peek:
-        drawNai(x: 520, y: 586, s: 1.10, pose: .peek, expr: card.expr, acc: card.acc, prop: .none, shadow: false)
+        drawNai(x: 520, y: 576, s: 1.16, pose: .peek, expr: card.expr, acc: card.acc, prop: .none, shadow: false)
     case .lie:
-        let y: CGFloat = (card.scene == .bedroom) ? 372 : 384
-        drawNaiTilted(x: 742, y: y + 58, s: 1.0, angle: -80, expr: card.expr, acc: card.acc, prop: .none, shadow: false)
-        // 手上道具 / 椰子
+        // 横躺瘫平：脑袋稳稳枕在左侧枕头/沙滩上，大白肚皮朝上理直气壮挺起！
+        let y: CGFloat = (card.scene == .bedroom) ? 314 : 334
+        let x: CGFloat = (card.scene == .bedroom) ? 620 : 650
+        drawNaiTilted(x: x, y: y, s: 1.00, angle: -86, pose: .stand, expr: card.expr, acc: card.acc, prop: .none, shadow: false)
         if p == .coconut {
-            fillOval(NSRect(x: 300, y: 300, width: 78, height: 78), hex(0x8B5E3C))
-            strokePath(NSBezierPath(ovalIn: NSRect(x: 300, y: 300, width: 78, height: 78)), cInk, 6)
-            fillOval(NSRect(x: 316, y: 316, width: 46, height: 46), .white)
-            line([NSPoint(x: 352, y: 312), NSPoint(x: 382, y: 262)], hex(0xFF6F91), 8)
+            // 椰子放在沙滩前侧，绝不遮挡墨镜和脸！
+            fillOval(NSRect(x: 182, y: 320, width: 76, height: 76), hex(0x8B5E3C))
+            strokePath(NSBezierPath(ovalIn: NSRect(x: 182, y: 320, width: 76, height: 76)), cInk, 5)
+            fillOval(NSRect(x: 198, y: 336, width: 44, height: 44), .white)
+            line([NSPoint(x: 230, y: 332), NSPoint(x: 260, y: 282)], hex(0xFF6F91), 7.5)
         }
     case .float:
         if card.scene == .cosmos || card.scene == .void || card.scene == .quantum {
-            drawNaiTilted(x: 522, y: 448, s: 1.02, angle: -7, pose: .float, expr: card.expr, acc: card.acc, prop: p, shadow: false)
+            drawNaiTilted(x: 520, y: 440, s: 1.04, angle: -7, pose: .float, expr: card.expr, acc: card.acc, prop: p, shadow: false)
         } else {
-            drawNai(x: 520, y: 448, s: 1.02, pose: .float, expr: card.expr, acc: card.acc, prop: p, shadow: false)
+            drawNai(x: 520, y: 440, s: 1.04, pose: .float, expr: card.expr, acc: card.acc, prop: p, shadow: false)
         }
     case .run:
-        drawNaiTilted(x: 480, y: 446, s: 1.02, angle: -9, pose: .run, expr: card.expr, acc: card.acc, prop: p, shadow: false)
+        drawNaiTilted(x: 492, y: 438, s: 1.04, angle: -8, pose: .run, expr: card.expr, acc: card.acc, prop: p, shadow: false)
     default:
         let tall: Set<Acc> = [.partyHat, .chefHat, .chickenHat, .halo, .cap, .catEars]
         let isTall = tall.contains(card.acc)
-        drawNai(x: 520, y: isTall ? 447 : 434, s: isTall ? 0.98 : 1.06,
+        drawNai(x: 516, y: isTall ? 444 : 434, s: isTall ? 1.00 : 1.06,
                 pose: card.pose, expr: card.expr, acc: card.acc, prop: p, shadow: true)
     }
 }
@@ -1756,7 +2250,7 @@ func drawCardArt(_ card: Card, in rect: NSRect) {
     NSGraphicsContext.restoreGraphicsState()
 }
 
-/// 状态窗口顶部的横幅：工位 + 招手的奶龙。
+/// 状态窗口顶部的横幅：工位 + 招手的奶娃。
 func drawBanner(in rect: NSRect, dark: Bool = false) {
     NSGraphicsContext.saveGraphicsState()
     roundRect(rect, 0).addClip()
@@ -1768,39 +2262,45 @@ func drawBanner(in rect: NSRect, dark: Bool = false) {
     t.scale(by: scale)
     t.concat()
     drawOffice(dark: dark)
-    drawNai(x: 500, y: 438, s: 1.06, pose: .wave, expr: .normal, acc: .none, prop: .none, shadow: true)
-    // 对话气泡
-    fillRound(NSRect(x: 636, y: 118, width: 210, height: 74), 24, .white)
-    strokePath(roundRect(NSRect(x: 636, y: 118, width: 210, height: 74), 24), cInk, 5)
-    fillPoly([NSPoint(x: 650, y: 190), NSPoint(x: 610, y: 226), NSPoint(x: 690, y: 190)], .white)
-    strokePath({ let p = NSBezierPath(); p.move(to: NSPoint(x: 650, y: 189)); p.line(to: NSPoint(x: 612, y: 226)); p.line(to: NSPoint(x: 688, y: 189)); return p }(), cInk, 5)
-    fillRound(NSRect(x: 640, y: 188, width: 60, height: 8), 4, .white)
-    drawStr("该休息了喂！", x: 640, y: 130, w: 202, h: 50, size: 30, weight: .heavy, color: cInk)
+    drawNai(x: 472, y: 438, s: 1.06, pose: .wave, expr: .normal, acc: .none, prop: .none, shadow: true)
+    // 干净圆角对话气泡（与挥手保持清爽留白）
+    let bubble = NSRect(x: 656, y: 98, width: 214, height: 74)
+    let tail = NSBezierPath()
+    tail.move(to: NSPoint(x: 682, y: 168))
+    tail.line(to: NSPoint(x: 646, y: 196))
+    tail.line(to: NSPoint(x: 710, y: 168))
+    tail.close()
+    fillPath(tail, .white)
+    strokePath(tail, cInk, 5)
+    fillRound(bubble, 24, .white)
+    strokePath(roundRect(bubble, 24), cInk, 5)
+    fillPoly([NSPoint(x: 685, y: 167), NSPoint(x: 655, y: 189), NSPoint(x: 708, y: 167)], .white)
+    drawStr("该休息了喂！", x: 660, y: 112, w: 206, h: 48, size: 30, weight: .heavy, color: cInk)
     NSGraphicsContext.restoreGraphicsState()
 }
 
-/// App 图标：黄色圆角底 + 奶龙头 + 抽象星星。
+/// App 图标：温暖阳光黄圆角底 + 原创奶娃全身挥手 + 抽象星星。
 func drawAppIcon(in rect: NSRect) {
     NSGraphicsContext.saveGraphicsState()
-    gradientRound(rect, rect.width * 0.225, 0xFFE45C, 0xFFB21E)
-    // 装饰圆点
+    gradientRound(rect, rect.width * 0.225, 0xFFF3B0, 0xFFC83D)
+    // 装饰圆点与光晕
     let s = rect.width / 1024
-    fillOval(NSRect(x: rect.minX + 90 * s, y: rect.minY + 110 * s, width: 120 * s, height: 120 * s), hex(0xFFFFFF, 0.22))
-    fillOval(NSRect(x: rect.maxX - 230 * s, y: rect.maxY - 240 * s, width: 150 * s, height: 150 * s), hex(0xFFFFFF, 0.20))
-    sparkle(rect.minX + 180 * s, rect.minY + 760 * s, 46 * s, hex(0xFFFFFF, 0.9))
-    sparkle(rect.maxX - 170 * s, rect.minY + 690 * s, 32 * s, hex(0xFFFFFF, 0.85))
-    // 角色
+    fillOval(NSRect(x: rect.minX + 76 * s, y: rect.minY + 92 * s, width: 130 * s, height: 130 * s), hex(0xFFFFFF, 0.28))
+    fillOval(NSRect(x: rect.maxX - 220 * s, y: rect.maxY - 250 * s, width: 150 * s, height: 150 * s), hex(0xFFFFFF, 0.22))
+    sparkle(rect.minX + 170 * s, rect.minY + 720 * s, 44 * s, hex(0xFFFFFF, 0.92))
+    sparkle(rect.maxX - 160 * s, rect.minY + 260 * s, 36 * s, hex(0xFFFFFF, 0.88))
+    // 奶娃角色
     let cx = rect.midX
-    let feetY = rect.maxY - 170 * s
+    let feetY = rect.maxY - 178 * s
     NSGraphicsContext.saveGraphicsState()
     let t = NSAffineTransform()
     t.translateX(by: cx, yBy: feetY)
-    t.scale(by: 1.62 * s)
+    t.scale(by: 1.72 * s)
     t.concat()
-    drawNaiRig(pose: .wave, expr: .normal, acc: .none, prop: .star, shadow: true)
+    drawNaiRig(pose: .wave, expr: .normal, acc: .none, prop: .none, shadow: true)
     NSGraphicsContext.restoreGraphicsState()
     // 底部字样
-    drawStr("奶break", x: rect.minX, y: rect.maxY - 150 * s, w: rect.width, h: 110 * s, size: 86 * s, weight: .heavy, color: hex(0x3A2412), align: .center)
+    drawStr("奶break", x: rect.minX, y: rect.maxY - 152 * s, w: rect.width, h: 110 * s, size: 88 * s, weight: .heavy, color: hex(0x3A2412), align: .center)
     NSGraphicsContext.restoreGraphicsState()
 }
 
